@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">OBD Pulse</string>
+    <string name="widget_label">OBD Pulse · Lecturas en vivo</string>
+    <string name="widget_description">Muestra hasta cuatro variables OBD seleccionadas en la pantalla de inicio.</string>
 </resources>

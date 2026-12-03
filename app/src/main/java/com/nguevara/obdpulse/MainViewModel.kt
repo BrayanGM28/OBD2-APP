@@ -76,6 +76,7 @@ import com.nguevara.obdpulse.vehicle.VehicleDb
 import com.nguevara.obdpulse.vehicle.VehicleProfile
 import com.nguevara.obdpulse.vehicle.VinDecoder
 import com.nguevara.obdpulse.vehicle.VinInfo
+import com.nguevara.obdpulse.widget.OBDWidgetProvider
 import java.io.File
 
 sealed interface ConnState {
@@ -319,6 +320,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _diag.value = DiagState()
                 _modules.value = ModuleScanState()
                 _conn.value = ConnState.Connected(device, info)
+                OBDWidgetProvider.updateConnection(
+                    getApplication(),
+                    connected = true,
+                    vehicle = profile?.let { "${it.title} ${it.year}" } ?: info.vin ?: "Vehículo conectado",
+                )
                 startPhoneSensors()
                 if (device.type != LinkType.DEMO) {
                     settingsStore.update { it.copy(lastDevice = device) }
@@ -367,6 +373,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun closeLink() {
         pollJob?.cancel()
         pollJob = null
+        OBDWidgetProvider.updateConnection(getApplication(), connected = false)
         stopPhoneSensors()
         if (tripRecorder.state.active) stopTrip()
         try {
@@ -480,6 +487,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun expand(keys: Set<String>, s: Set<Int>): List<Metric> {
         val out = linkedSetOf<String>()
         out += keys
+        out += OBDWidgetProvider.configuredMetricKeys(getApplication())
         if (keys.isNotEmpty()) out += ALERT_MONITOR_KEYS
         val recording = tripRecorder.state.active
         if (recording) {
@@ -839,6 +847,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun store(key: String, v: Double) {
         _values.update { it + (key to v) }
+        OBDWidgetProvider.updateMetric(getApplication(), key, v)
         updateVehicleAlert(key, v)
         val now = System.currentTimeMillis()
         if (key == Metrics.SPEED) {

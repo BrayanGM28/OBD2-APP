@@ -19,6 +19,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +76,9 @@ fun AppRoot(vm: MainViewModel = viewModel()) {
     val profile by vm.activeProfile.collectAsStateWithLifecycle()
     val scannedVehiclePending by vm.scannedVehiclePending.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val useNavigationRail = configuration.screenWidthDp >= 720 &&
+        configuration.screenWidthDp > configuration.screenHeightDp
 
     // Avisos cortos del ViewModel (protocolo aprendido, resultado de escaneos…)
     LaunchedEffect(Unit) {
@@ -102,48 +109,68 @@ fun AppRoot(vm: MainViewModel = viewModel()) {
         containerColor = Palette.Background,
         topBar = { Header(conn, values[Metrics.VOLTAGE], profile?.let { "${it.title} ${it.year}" }) },
         bottomBar = {
-            NavigationBar(containerColor = Palette.Surface, tonalElevation = 0.dp) {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(
-                        selected = tab == t,
-                        onClick = { tab = t },
-                        icon = { Icon(t.icon, contentDescription = t.label) },
-                        label = { Text(t.label, fontSize = 11.sp, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Palette.Cyan,
-                            selectedTextColor = Palette.Cyan,
-                            indicatorColor = Palette.Cyan.copy(alpha = 0.16f),
-                            unselectedIconColor = Palette.TextMuted,
-                            unselectedTextColor = Palette.TextMuted,
-                        ),
-                    )
+            if (!useNavigationRail) {
+                NavigationBar(containerColor = Palette.Surface, tonalElevation = 0.dp) {
+                    Tab.entries.forEach { t ->
+                        NavigationBarItem(
+                            selected = tab == t,
+                            onClick = { tab = t },
+                            icon = { Icon(t.icon, contentDescription = t.label) },
+                            label = { Text(t.label, fontSize = 11.sp, maxLines = 1) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Palette.Cyan,
+                                selectedTextColor = Palette.Cyan,
+                                indicatorColor = Palette.Cyan.copy(alpha = 0.16f),
+                                unselectedIconColor = Palette.TextMuted,
+                                unselectedTextColor = Palette.TextMuted,
+                            ),
+                        )
+                    }
                 }
             }
         },
     ) { padding ->
-        Box(
-            Modifier
-                .padding(padding)
-                .fillMaxSize(),
-        ) {
-            val goConnect = { tab = Tab.CONNECT }
-            when (tab) {
-                Tab.CONNECT -> ConnectScreen(vm, conn, settings)
-                Tab.DASHBOARD -> DashboardScreen(vm, conn, settings, values, goConnect)
-                Tab.CHARTS -> ChartsScreen(vm, conn, settings, values, goConnect)
-                Tab.DIAGNOSTICS -> DiagnosticsScreen(vm, conn, goConnect)
-                Tab.TOOLS -> ToolsScreen(vm, conn, settings, values)
+        Row(Modifier.padding(padding).fillMaxSize()) {
+            if (useNavigationRail) {
+                NavigationRail(containerColor = Palette.Surface) {
+                    Tab.entries.forEach { t ->
+                        NavigationRailItem(
+                            selected = tab == t,
+                            onClick = { tab = t },
+                            icon = { Icon(t.icon, contentDescription = t.label) },
+                            label = { Text(t.label, fontSize = 10.sp, maxLines = 1) },
+                            alwaysShowLabel = true,
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = Palette.Cyan,
+                                selectedTextColor = Palette.Cyan,
+                                indicatorColor = Palette.Cyan.copy(alpha = 0.16f),
+                                unselectedIconColor = Palette.TextMuted,
+                                unselectedTextColor = Palette.TextMuted,
+                            ),
+                        )
+                    }
+                }
             }
-        }
+            Box(Modifier.weight(1f).fillMaxSize()) {
+                val goConnect = { tab = Tab.CONNECT }
+                when (tab) {
+                    Tab.CONNECT -> ConnectScreen(vm, conn, settings)
+                    Tab.DASHBOARD -> DashboardScreen(vm, conn, settings, values, goConnect)
+                    Tab.CHARTS -> ChartsScreen(vm, conn, settings, values, goConnect)
+                    Tab.DIAGNOSTICS -> DiagnosticsScreen(vm, conn, goConnect)
+                    Tab.TOOLS -> ToolsScreen(vm, conn, settings, values)
+                }
+            }
 
-        val connected = conn as? ConnState.Connected
-        val vehicleMismatch = connected?.info?.vin?.let { vin ->
-            profile?.vin?.let { savedVin -> !vin.equals(savedVin, ignoreCase = true) } ?: true
-        } == true
-        if (connected != null && connected.info.ecuOk && connected.device.type != LinkType.DEMO &&
-            !scannedVehiclePending && (profile == null || vehicleMismatch)
-        ) {
-            UnknownVehicleRegistrationDialog(vm, vehicleMismatch)
+            val connected = conn as? ConnState.Connected
+            val vehicleMismatch = connected?.info?.vin?.let { vin ->
+                profile?.vin?.let { savedVin -> !vin.equals(savedVin, ignoreCase = true) } ?: true
+            } == true
+            if (connected != null && connected.info.ecuOk && connected.device.type != LinkType.DEMO &&
+                !scannedVehiclePending && (profile == null || vehicleMismatch)
+            ) {
+                UnknownVehicleRegistrationDialog(vm, vehicleMismatch)
+            }
         }
     }
 }

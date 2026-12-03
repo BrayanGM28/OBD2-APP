@@ -119,6 +119,7 @@ class TripRecorder(private val dir: File) {
             }
             w.write(cells.joinToString(","))
             w.newLine()
+            w.flush()
         }
 
         state = state.copy(

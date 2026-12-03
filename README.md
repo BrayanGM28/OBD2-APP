@@ -31,7 +31,9 @@ La app consulta los PIDs soportados por la ECU (0100, 0120, 0140…) y solo mues
 - **Ficha de HP y torque**: cada perfil admite HP y Nm máximos, con sus RPM opcionales. Se pueden buscar las especificaciones en internet; si no se conocen las RPM, la app las aproxima para la curva calculada.
 - **Tablero configurable**: mantén presionado cualquier medidor para elegir otra variable; las posiciones se guardan en los ajustes.
 - **Alertas de operación**: avisa tras varias lecturas consecutivas por refrigerante/aceite excesivos, ajustes STFT/LTFT extremos o mezcla Lambda/AFR fuera de los límites orientativos. Los umbrales no reemplazan la ficha del fabricante.
-- **Viaje en segundo plano**: al iniciar el registro se usa un servicio en primer plano y un bloqueo parcial de CPU para continuar sondeando el adaptador con la pantalla apagada. Se muestra una notificación persistente y consume más batería mientras graba. Los CSV incluyen el nombre del vehículo/perfil.
+- **Viaje en segundo plano**: al iniciar el registro se usa un servicio en primer plano y un bloqueo parcial de CPU para continuar sondeando el adaptador con la pantalla apagada o la app minimizada. Se muestra una notificación persistente y consume más batería mientras graba. Los CSV incluyen el nombre del vehículo/perfil, se guardan en el almacenamiento privado de la app y se pueden compartir desde **Más → Viajes**.
+- **Pantallas de radio / tablets**: en pantallas anchas el menú pasa a una barra lateral, los medidores limitan su tamaño y las gráficas de líneas e histogramas se organizan en dos columnas.
+- **Widget para launcher**: agrega OBD Pulse desde la galería de widgets del launcher y elige hasta cuatro variables. Se actualiza con las lecturas en vivo mientras la app mantiene la conexión; el launcher debe admitir widgets. No existe una API universal para insertar datos dentro de la interfaz propia de cada launcher o pantalla de radio.
 
 La app conserva el nombre **OBD Pulse**.
 

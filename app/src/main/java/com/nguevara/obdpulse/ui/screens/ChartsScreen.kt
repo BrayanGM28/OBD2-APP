@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -120,6 +122,9 @@ fun ChartsScreen(
 
     val available = remember(connected.info) { vm.availableMetrics() }
     val availableKeys = remember(available) { available.map { it.key }.toSet() }
+    val configuration = LocalConfiguration.current
+    val wideLayout = configuration.screenWidthDp >= 720 &&
+        configuration.screenWidthDp > configuration.screenHeightDp
 
     var modeName by rememberSaveable { mutableStateOf(ChartMode.LINES.name) }
     val mode = ChartMode.valueOf(modeName)
@@ -302,18 +307,25 @@ fun ChartsScreen(
         }
 
         when (mode) {
-            ChartMode.LINES -> items(selected, key = { it }) { key ->
-                val metric = Metrics[key] ?: return@items
-                val samples = remember(tick, key, smoothOn) { hist(key) }
-                ChartCard(
-                    metric = metric,
-                    samples = samples,
-                    current = values[key],
-                    color = Palette.Series[selected.indexOf(key) % Palette.Series.size],
-                    windowMs = windowMs,
-                    endTime = endTime,
-                    settings = settings,
-                )
+            ChartMode.LINES -> items(selected.chunked(if (wideLayout) 2 else 1), key = { it.joinToString(",") }) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { key ->
+                        val metric = Metrics[key] ?: return@forEach
+                        val samples = remember(tick, key, smoothOn) { hist(key) }
+                        ChartCard(
+                            metric = metric,
+                            samples = samples,
+                            current = values[key],
+                            color = Palette.Series[selected.indexOf(key) % Palette.Series.size],
+                            windowMs = windowMs,
+                            endTime = endTime,
+                            settings = settings,
+                            modifier = Modifier.weight(1f),
+                            compact = wideLayout,
+                        )
+                    }
+                    if (row.size == 1 && wideLayout) Spacer(Modifier.weight(1f))
+                }
             }
 
             ChartMode.OVERLAY -> item {
@@ -347,18 +359,31 @@ fun ChartsScreen(
                 }
             }
 
-            ChartMode.HISTOGRAM -> items(selected, key = { it }) { key ->
-                val metric = Metrics[key] ?: return@items
-                val color = Palette.Series[selected.indexOf(key) % Palette.Series.size]
-                val inWindow = remember(tick, key, windowS, smoothOn, pausedAt) {
-                    hist(key).filter { it.t in (endTime - windowMs)..endTime }.map { Units.convert(metric, it.v, settings) }
+            ChartMode.HISTOGRAM -> items(selected.chunked(if (wideLayout) 2 else 1), key = { it.joinToString(",") }) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { key ->
+                        val metric = Metrics[key] ?: return@forEach
+                        val color = Palette.Series[selected.indexOf(key) % Palette.Series.size]
+                        val inWindow = remember(tick, key, windowS, smoothOn, pausedAt) {
+                            hist(key).filter { it.t in (endTime - windowMs)..endTime }
+                                .map { Units.convert(metric, it.v, settings) }
+                        }
+                        HistogramCard(
+                            metric,
+                            inWindow,
+                            color,
+                            settings,
+                            modifier = Modifier.weight(1f),
+                            compact = wideLayout,
+                        )
+                    }
+                    if (row.size == 1 && wideLayout) Spacer(Modifier.weight(1f))
                 }
-                HistogramCard(metric, inWindow, color, settings)
             }
 
             ChartMode.GAUGES -> item {
                 SectionCard(title = "Medidores") {
-                    selected.chunked(2).forEach { row ->
+                    selected.chunked(if (wideLayout) 4 else 2).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             row.forEach { key ->
                                 val m = Metrics[key]
@@ -373,11 +398,13 @@ fun ChartsScreen(
                                         valueText = Units.format(v, m.decimals),
                                         unit = Units.unit(m, settings),
                                         color = Palette.Series[selected.indexOf(key) % Palette.Series.size],
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .then(if (wideLayout) Modifier.widthIn(max = 160.dp) else Modifier),
                                     )
                                 }
                             }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                            repeat((if (wideLayout) 4 else 2) - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                         Spacer(Modifier.height(10.dp))
                     }
@@ -440,10 +467,17 @@ private fun LegendRow(color: Color, name: String, value: String, unit: String) {
 }
 
 @Composable
-private fun HistogramCard(metric: Metric, values: List<Double>, color: Color, settings: AppSettings) {
+private fun HistogramCard(
+    metric: Metric,
+    values: List<Double>,
+    color: Color,
+    settings: AppSettings,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
     val avg = if (values.isEmpty()) null else values.average()
     val sd = if (values.size < 2 || avg == null) null else sqrt(values.sumOf { (it - avg) * (it - avg) } / (values.size - 1))
-    SectionCard {
+    SectionCard(modifier = modifier) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
                 Text(metric.name, fontSize = 13.sp, color = Palette.TextSecondary, maxLines = 1)
@@ -461,7 +495,7 @@ private fun HistogramCard(metric: Metric, values: List<Double>, color: Color, se
             decimals = metric.decimals,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(170.dp),
+                .height(if (compact) 130.dp else 170.dp),
         )
         Text(
             "Unidad: ${Units.unit(metric, settings)} · altura = tiempo en ese rango",
@@ -481,6 +515,8 @@ private fun ChartCard(
     windowMs: Long,
     endTime: Long,
     settings: AppSettings,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val unit = Units.unit(metric, settings)
     val inWindow = samples.filter { it.t in (endTime - windowMs)..endTime }
@@ -489,7 +525,7 @@ private fun ChartCard(
     val maxV = inWindow.maxOrNull()
     val avgV = if (inWindow.isEmpty()) null else inWindow.average()
 
-    SectionCard {
+    SectionCard(modifier = modifier) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
                 Text(metric.name, fontSize = 13.sp, color = Palette.TextSecondary, maxLines = 1)
@@ -497,7 +533,7 @@ private fun ChartCard(
                     Text(
                         Units.display(metric, current, settings),
                         style = NumberStyle,
-                        fontSize = 30.sp,
+                        fontSize = if (compact) 24.sp else 30.sp,
                         color = Palette.TextPrimary,
                     )
                     Spacer(Modifier.width(4.dp))
@@ -520,7 +556,7 @@ private fun ChartCard(
             transform = { Units.convert(metric, it, settings) },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(170.dp),
+                .height(if (compact) 130.dp else 170.dp),
         )
         Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
             Text(

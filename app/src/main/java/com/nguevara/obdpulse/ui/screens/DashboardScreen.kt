@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -46,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -116,6 +118,9 @@ fun DashboardScreen(
     }
 
     val autoTileKeys = tileKeys(vm)
+    val configuration = LocalConfiguration.current
+    val wideLayout = configuration.screenWidthDp >= 720 &&
+        configuration.screenWidthDp > configuration.screenHeightDp
     val savedKeys = settings.dashboardMetricKeys
     val dashboardSlots = remember(connected.info, savedKeys, autoTileKeys) {
         DASH_SLOT_DEFAULTS.indices.map { index ->
@@ -171,8 +176,10 @@ fun DashboardScreen(
 
         // ---- Medidores principales ----
         SectionCard(contentPadding = 10) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val rpm = values[Metrics.RPM]
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
                 val rpmMax = ceil((settings.redlineRpm + 1500) / 1000.0) * 1000.0
                 listOf(dashboardSlots[0], dashboardSlots[1]).forEachIndexed { index, key ->
                     val metric = Metrics[key] ?: return@forEachIndexed
@@ -200,6 +207,7 @@ fun DashboardScreen(
                         },
                         modifier = Modifier
                             .weight(1f)
+                            .then(if (wideLayout) Modifier.widthIn(max = 300.dp) else Modifier)
                             .combinedClickable(onClick = {}, onLongClick = { editingSlot = index }),
                     )
                 }
@@ -208,7 +216,10 @@ fun DashboardScreen(
 
         // ---- Anillos ----
         SectionCard(contentPadding = 12) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            ) {
                 (2..4).forEach { slot ->
                     Ring(
                         vm,
@@ -216,7 +227,9 @@ fun DashboardScreen(
                         values,
                         dashboardSlots[slot],
                         listOf(Palette.Green, Palette.Violet, Palette.Pink)[slot - 2],
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(if (wideLayout) Modifier.widthIn(max = 175.dp) else Modifier),
                         warnC = when (dashboardSlots[slot]) {
                             Metrics.COOLANT -> 105.0
                             Metrics.OIL_TEMP -> 130.0
@@ -235,8 +248,8 @@ fun DashboardScreen(
 
         // ---- Tarjetas ----
         val tiles = (5 until 5 + autoTileKeys.size).toList()
-        tiles.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        tiles.chunked(if (wideLayout) 4 else 2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEach { slot ->
                     val key = dashboardSlots[slot]
                     DashTile(
@@ -521,7 +534,7 @@ private fun TripCard(
                 Column {
                     Text("Guardar ruta GPS del celular", color = Palette.TextPrimary, fontSize = 13.sp)
                     Text(
-                        "Añade latitud, longitud y precisión al CSV. Se solicitará permiso al iniciar; mantén la app visible y la ubicación activa.",
+                        "Añade latitud, longitud y precisión al CSV. Se solicitará permiso al iniciar; la ubicación debe permanecer activa.",
                         color = Palette.TextMuted,
                         fontSize = 11.sp,
                     )
@@ -542,7 +555,7 @@ private fun TripCard(
         Text(
             when {
                 trip.active && trip.gpsEnabled ->
-                    "El GPS añade ubicaciones al CSV mientras la app registra el viaje. La ruta es información sensible y se guarda localmente."
+                    "El GPS añade ubicaciones al CSV durante la grabación. La ruta es información sensible y se guarda localmente."
                 trip.active ->
                     "Guarda las variables seleccionadas en CSV. Velocidad y consumo también se usan para calcular estadísticas."
                 else ->

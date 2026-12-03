@@ -45,6 +45,24 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".widget.OBDWidgetConfigureActivity"
+            android:exported="true"
+            android:label="Configurar widget OBD Pulse"
+            android:theme="@style/Theme.OBDPulse" />
+
+        <receiver
+            android:name=".widget.OBDWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/obd_widget_info" />
+        </receiver>
+
         <service
             android:name=".data.TripRecordingService"
             android:exported="false"
