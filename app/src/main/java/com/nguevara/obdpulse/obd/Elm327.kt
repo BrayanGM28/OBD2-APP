@@ -148,7 +148,7 @@ class Elm327(private val transport: ObdTransport) {
         delay(400)
 
         onStep("Configurando el adaptador…")
-        for (cmd in listOf("ATE0", "ATL0", "ATS0", "ATH0", "ATAT1")) send(cmd, 2_000, logIt = true)
+        for (cmd in listOf("ATE0", "ATL0", "ATS0", "ATH0", "ATAT1", "ATST64")) send(cmd, 2_000, logIt = true)
 
         val atiLines = lines(send("ATI", 2_000, logIt = true))
         val version = atiLines.lastOrNull { it.contains("ELM", ignoreCase = true) }
@@ -158,10 +158,47 @@ class Elm327(private val transport: ObdTransport) {
         send("ATSP$protocol", 2_000, logIt = true)
 
         onStep("Buscando el protocolo del vehículo…")
-        val first = send("0100", 15_000, logIt = true)
-        val firstUpper = first.uppercase(Locale.US)
-        val ecuOk = dataLines(first, "0100").any { it.hex.startsWith("4100") }
+        var first = send("0100", 15_000, logIt = true)
+        var ecuOk = dataLines(first, "0100").any { it.hex.startsWith("4100") }
+        var probedManually = false
 
+        // Muchas ECUs K-Line / KWP2000 despiertan en el segundo intento tras BUS INIT.
+        if (!ecuOk) {
+            delay(300)
+            first = send("0100", 6_000, logIt = true)
+            ecuOk = dataLines(first, "0100").any { it.hex.startsWith("4100") }
+        }
+
+        // Si el modo automático (ATSP0) falla, probar protocolos explícitos (CAN, KWP2000, ISO 9141-2).
+        if (!ecuOk && protocol == "0") {
+            for ((code, label) in VehicleDatabase.fallbackProtocols) {
+                onStep("Probando $label…")
+                send("ATSP$code", 2_000, logIt = true)
+                val r = send("0100", 6_000, logIt = true)
+                if (dataLines(r, "0100").any { it.hex.startsWith("4100") }) {
+                    first = r
+                    ecuOk = true
+                    break
+                }
+                // Algunas ECUs (p. ej. Renault K4M antiguos) no implementan 0100 pero sí responden 010C / 0105.
+                val rpmProbe = send("010C", 3_000, logIt = true)
+                val coolProbe = send("0105", 3_000, logIt = true)
+                if (dataLines(rpmProbe, "010C").any { it.hex.startsWith("410C") } ||
+                    dataLines(coolProbe, "0105").any { it.hex.startsWith("4105") }
+                ) {
+                    first = rpmProbe
+                    ecuOk = true
+                    probedManually = true
+                    break
+                }
+            }
+            if (!ecuOk) {
+                // Restaurar ATSP0 si ninguno respondió
+                send("ATSP0", 2_000, logIt = true)
+            }
+        }
+
+        val firstUpper = first.uppercase(Locale.US)
         val ecuMessage = if (ecuOk) {
             null
         } else when {
@@ -182,7 +219,10 @@ class Elm327(private val transport: ObdTransport) {
         var vin: String? = null
         if (ecuOk) {
             onStep("Leyendo sensores disponibles…")
-            supported = supportedPids()
+            supported = if (probedManually) probeCommonPids() else supportedPids()
+            if (supported.isEmpty()) {
+                supported = probeCommonPids()
+            }
             onStep("Leyendo VIN…")
             vin = readVin()
         }
@@ -232,6 +272,21 @@ class Elm327(private val transport: ObdTransport) {
             // El último bit de cada mapa indica si existe el siguiente rango.
             if (!result.contains(base + 0x20)) break
             base += 0x20
+        }
+        return result
+    }
+
+    /** Sondeo directo de PIDs comunes para ECUs que no responden al bitmap 0100. */
+    private suspend fun probeCommonPids(): Set<Int> {
+        val candidates = listOf(
+            0x01, 0x04, 0x05, 0x06, 0x07, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+            0x10, 0x11, 0x14, 0x1F, 0x2F, 0x33, 0x42, 0x46, 0x5C,
+        )
+        val result = sortedSetOf<Int>()
+        for (pid in candidates) {
+            if (queryMode01(pid, timeoutMs = 1_500).isNotEmpty()) {
+                result += pid
+            }
         }
         return result
     }
@@ -364,6 +419,9 @@ class Elm327(private val transport: ObdTransport) {
             val out = mutableListOf<Frame>()
             for (original in lines(raw)) {
                 var line = original.replace(" ", "").uppercase(Locale.US)
+                    .removePrefix("SEARCHING...")
+                    .removePrefix("BUSINIT:OK")
+                    .removePrefix("BUSINIT:...OK")
                 if (line == cmd) continue
                 var index: Int? = null
                 val m = FRAME_INDEX.matchEntire(line)

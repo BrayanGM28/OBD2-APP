@@ -15,6 +15,8 @@ import com.nguevara.obdpulse.data.AppSettings
 import com.nguevara.obdpulse.data.SettingsStore
 import com.nguevara.obdpulse.data.TripRecorder
 import com.nguevara.obdpulse.data.TripState
+import com.nguevara.obdpulse.data.VehicleProfile
+import com.nguevara.obdpulse.data.VehicleRegistry
 import com.nguevara.obdpulse.obd.DtcInfo
 import com.nguevara.obdpulse.obd.DtcItem
 import com.nguevara.obdpulse.obd.DtcKind
@@ -23,6 +25,7 @@ import com.nguevara.obdpulse.obd.FreezeFrame
 import com.nguevara.obdpulse.obd.Metric
 import com.nguevara.obdpulse.obd.Metrics
 import com.nguevara.obdpulse.obd.TermLine
+import com.nguevara.obdpulse.obd.VehicleDatabase
 import com.nguevara.obdpulse.obd.VehicleInfo
 import com.nguevara.obdpulse.obd.VehicleStatus
 import kotlinx.coroutines.CancellationException
@@ -48,6 +51,14 @@ sealed interface ConnState {
 
 data class Sample(val t: Long, val v: Double)
 
+data class VehiclePrompt(
+    val vin: String?,
+    val suggestedBrand: String?,
+    val protocolNumber: String,
+    val adapterAddress: String,
+    val ecuOk: Boolean,
+)
+
 data class DiagState(
     val loading: Boolean = false,
     val step: String = "",
@@ -62,6 +73,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val settingsStore = SettingsStore(app)
     val settings: StateFlow<AppSettings> = settingsStore.state
+
+    private val vehicleRegistry = VehicleRegistry(app)
+    val vehicles: StateFlow<List<VehicleProfile>> = vehicleRegistry.vehicles
+    val activeVehicleId: StateFlow<String?> = vehicleRegistry.activeId
+
+    private val _pendingVehiclePrompt = MutableStateFlow<VehiclePrompt?>(null)
+    val pendingVehiclePrompt: StateFlow<VehiclePrompt?> = _pendingVehiclePrompt.asStateFlow()
 
     val scanner = DeviceScanner(app)
     private val tripRecorder = TripRecorder(File(app.filesDir, "trips"))
@@ -152,7 +170,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 clearLive()
                 _diag.value = DiagState()
                 _conn.value = ConnState.Connected(device, info)
-                if (device.type != LinkType.DEMO) settingsStore.update { it.copy(lastDevice = device) }
+                if (device.type != LinkType.DEMO) {
+                    settingsStore.update { it.copy(lastDevice = device) }
+                    handleConnectedVehicle(device, info)
+                }
                 startPolling(e, info)
             } catch (ce: CancellationException) {
                 t.close()
@@ -517,6 +538,92 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ------------------------------------------------------------------
+    // Registro de vehículos
+    // ------------------------------------------------------------------
+
+    private fun handleConnectedVehicle(device: ObdDevice, info: VehicleInfo) {
+        val existing = vehicleRegistry.matchConnection(info.vin, device.address)
+        if (existing != null) {
+            val updated = existing.copy(
+                adapterAddress = device.address,
+                preferredProtocol = if (info.ecuOk && info.protocolNumber.isNotBlank()) info.protocolNumber else existing.preferredProtocol,
+                lastConnectedAt = System.currentTimeMillis(),
+            )
+            vehicleRegistry.upsert(updated, setAsActive = true)
+            applyVehicleToSettings(updated)
+        } else {
+            _pendingVehiclePrompt.value = VehiclePrompt(
+                vin = info.vin,
+                suggestedBrand = VehicleDatabase.brandFromVin(info.vin),
+                protocolNumber = info.protocolNumber,
+                adapterAddress = device.address,
+                ecuOk = info.ecuOk,
+            )
+        }
+    }
+
+    fun registerVehicle(
+        brand: String,
+        model: String,
+        year: Int?,
+        displacementL: Double,
+        diesel: Boolean,
+        redlineRpm: Int,
+        preferredProtocol: String,
+    ) {
+        val prompt = _pendingVehiclePrompt.value
+        val profile = VehicleProfile(
+            brand = brand.trim().ifEmpty { "Otro" },
+            model = model.trim(),
+            year = year,
+            vin = prompt?.vin,
+            displacementL = displacementL,
+            diesel = diesel,
+            redlineRpm = redlineRpm,
+            preferredProtocol = preferredProtocol.ifBlank { prompt?.protocolNumber?.ifBlank { "0" } ?: "0" },
+            adapterAddress = prompt?.adapterAddress ?: settings.value.lastDevice?.address,
+            lastConnectedAt = System.currentTimeMillis(),
+        )
+        vehicleRegistry.upsert(profile, setAsActive = true)
+        applyVehicleToSettings(profile)
+        _pendingVehiclePrompt.value = null
+    }
+
+    fun selectVehicle(profile: VehicleProfile) {
+        val prompt = _pendingVehiclePrompt.value
+        val updated = profile.copy(
+            vin = profile.vin ?: prompt?.vin,
+            adapterAddress = prompt?.adapterAddress ?: profile.adapterAddress,
+            preferredProtocol = if (prompt?.ecuOk == true && prompt.protocolNumber.isNotBlank()) {
+                prompt.protocolNumber
+            } else {
+                profile.preferredProtocol
+            },
+            lastConnectedAt = System.currentTimeMillis(),
+        )
+        vehicleRegistry.upsert(updated, setAsActive = true)
+        applyVehicleToSettings(updated)
+        _pendingVehiclePrompt.value = null
+    }
+
+    fun deleteVehicle(id: String) = vehicleRegistry.delete(id)
+
+    fun dismissVehiclePrompt() {
+        _pendingVehiclePrompt.value = null
+    }
+
+    private fun applyVehicleToSettings(v: VehicleProfile) {
+        settingsStore.update {
+            it.copy(
+                displacementL = v.displacementL,
+                diesel = v.diesel,
+                redlineRpm = v.redlineRpm,
+                protocol = v.preferredProtocol.ifBlank { it.protocol },
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Ajustes
     // ------------------------------------------------------------------
 
@@ -531,8 +638,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         val DEMO_DEVICE = ObdDevice("Simulador ELM327", "DEMO", LinkType.DEMO)
 
-        private const val MAX_HISTORY = 1_500
-        private const val MAX_HISTORY_MS = 10 * 60 * 1000L
+        private const val MAX_HISTORY = 25_000
+        private const val MAX_HISTORY_MS = 2 * 60 * 60 * 1000L
         private const val MAX_TERMINAL = 400
         private const val VOLUMETRIC_EFFICIENCY = 0.85
 

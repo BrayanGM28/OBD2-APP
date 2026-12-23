@@ -1,6 +1,8 @@
 package com.nguevara.obdpulse.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Pause
@@ -47,8 +50,14 @@ import com.nguevara.obdpulse.ui.components.SectionCard
 import com.nguevara.obdpulse.ui.theme.NumberStyle
 import com.nguevara.obdpulse.ui.theme.Palette
 
-private val WINDOWS = listOf(30, 60, 120, 300) // segundos
+private val WINDOWS = listOf(30, 60, 300, 600, 1800, 3600, 7200) // segundos: hasta 2 horas
 private const val MAX_SERIES = 4
+
+private fun formatWindowLabel(seconds: Int): String = when {
+    seconds < 60 -> "${seconds}s"
+    seconds < 3600 -> "${seconds / 60} min"
+    else -> "${seconds / 3600} h"
+}
 
 @Composable
 fun ChartsScreen(
@@ -93,87 +102,123 @@ fun ChartsScreen(
     val now = remember(tick) { System.currentTimeMillis() }
     val endTime = pausedAt ?: now
 
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // ---- Ventana de tiempo + pausa ----
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WINDOWS.forEach { w ->
-                        FilterChip(
-                            selected = windowS == w,
-                            onClick = { windowS = w },
-                            label = { Text(if (w < 60) "${w}s" else "${w / 60} min") },
-                            colors = chipColors(),
+    BoxWithConstraints {
+        val isWide = maxWidth >= 600.dp
+
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // ---- Ventana de tiempo + pausa ----
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        WINDOWS.forEach { w ->
+                            FilterChip(
+                                selected = windowS == w,
+                                onClick = { windowS = w },
+                                label = { Text(formatWindowLabel(w)) },
+                                colors = chipColors(),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalIconButton(onClick = { pausedAt = if (pausedAt == null) System.currentTimeMillis() else null }) {
+                        Icon(
+                            if (pausedAt == null) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (pausedAt == null) "Pausar" else "Reanudar",
                         )
                     }
                 }
-                FilledTonalIconButton(onClick = { pausedAt = if (pausedAt == null) System.currentTimeMillis() else null }) {
-                    Icon(
-                        if (pausedAt == null) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (pausedAt == null) "Pausar" else "Reanudar",
-                    )
-                }
             }
-        }
 
-        // ---- Selector de sensores ----
-        item {
-            Column {
-            Text(
-                "Elige hasta $MAX_SERIES sensores",
-                fontSize = 12.sp,
-                color = Palette.TextSecondary,
-                modifier = Modifier.padding(start = 4.dp),
-            )
-            Spacer(Modifier.height(6.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(available, key = { it.key }) { m ->
-                    val isOn = m.key in selected
-                    FilterChip(
-                        selected = isOn,
-                        onClick = {
-                            val next = if (isOn) {
-                                selected - m.key
-                            } else {
-                                (selected + m.key).takeLast(MAX_SERIES)
-                            }
-                            selectedCsv = next.joinToString(",").ifEmpty { "-" }
-                        },
-                        label = { Text(m.short) },
-                        colors = chipColors(),
-                    )
-                }
-            }
-            }
-        }
-
-        if (selected.isEmpty()) {
+            // ---- Selector de sensores ----
             item {
-                Text(
-                    "Selecciona un sensor para graficarlo.",
-                    color = Palette.TextSecondary,
-                    modifier = Modifier.padding(24.dp),
-                )
+                Column {
+                    Text(
+                        "Elige hasta $MAX_SERIES sensores",
+                        fontSize = 12.sp,
+                        color = Palette.TextSecondary,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(available, key = { it.key }) { m ->
+                            val isOn = m.key in selected
+                            FilterChip(
+                                selected = isOn,
+                                onClick = {
+                                    val next = if (isOn) {
+                                        selected - m.key
+                                    } else {
+                                        (selected + m.key).takeLast(MAX_SERIES)
+                                    }
+                                    selectedCsv = next.joinToString(",").ifEmpty { "-" }
+                                },
+                                label = { Text(m.short) },
+                                colors = chipColors(),
+                            )
+                        }
+                    }
+                }
             }
-        }
 
-        // ---- Una tarjeta por serie ----
-        items(selected, key = { it }) { key ->
-            val metric = Metrics[key] ?: return@items
-            val index = selected.indexOf(key)
-            val samples = remember(tick, key) { vm.history(key) }
-            ChartCard(
-                metric = metric,
-                samples = samples,
-                current = values[key],
-                color = Palette.Series[index % Palette.Series.size],
-                windowMs = windowS * 1000L,
-                endTime = endTime,
-                settings = settings,
-            )
+            if (selected.isEmpty()) {
+                item {
+                    Text(
+                        "Selecciona un sensor para graficarlo.",
+                        color = Palette.TextSecondary,
+                        modifier = Modifier.padding(24.dp),
+                    )
+                }
+            }
+
+            // ---- Tarjetas (1 columna en celular, 2 columnas en pantalla ancha/radio) ----
+            if (isWide) {
+                val rows = selected.chunked(2)
+                items(rows, key = { it.joinToString(",") }) { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pair.forEach { key ->
+                            val metric = Metrics[key]
+                            if (metric != null) {
+                                val index = selected.indexOf(key)
+                                val samples = remember(tick, key) { vm.history(key) }
+                                ChartCard(
+                                    metric = metric,
+                                    samples = samples,
+                                    current = values[key],
+                                    color = Palette.Series[index % Palette.Series.size],
+                                    windowMs = windowS * 1000L,
+                                    endTime = endTime,
+                                    settings = settings,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else {
+                items(selected, key = { it }) { key ->
+                    val metric = Metrics[key] ?: return@items
+                    val index = selected.indexOf(key)
+                    val samples = remember(tick, key) { vm.history(key) }
+                    ChartCard(
+                        metric = metric,
+                        samples = samples,
+                        current = values[key],
+                        color = Palette.Series[index % Palette.Series.size],
+                        windowMs = windowS * 1000L,
+                        endTime = endTime,
+                        settings = settings,
+                    )
+                }
+            }
         }
     }
 }
@@ -194,6 +239,7 @@ private fun ChartCard(
     windowMs: Long,
     endTime: Long,
     settings: AppSettings,
+    modifier: Modifier = Modifier,
 ) {
     val unit = Units.unit(metric, settings)
     val inWindow = samples.filter { it.t in (endTime - windowMs)..endTime }
@@ -202,7 +248,7 @@ private fun ChartCard(
     val maxV = inWindow.maxOrNull()
     val avgV = if (inWindow.isEmpty()) null else inWindow.average()
 
-    SectionCard {
+    SectionCard(modifier = modifier) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
                 Text(metric.name, fontSize = 13.sp, color = Palette.TextSecondary, maxLines = 1)
@@ -236,7 +282,12 @@ private fun ChartCard(
                 .height(170.dp),
         )
         Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Text("-${windowMs / 1000}s", fontSize = 11.sp, color = Palette.TextMuted, modifier = Modifier.weight(1f))
+            Text(
+                "-${formatWindowLabel((windowMs / 1000).toInt())}",
+                fontSize = 11.sp,
+                color = Palette.TextMuted,
+                modifier = Modifier.weight(1f),
+            )
             Text("ahora", fontSize = 11.sp, color = Palette.TextMuted)
         }
     }

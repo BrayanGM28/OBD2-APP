@@ -1,12 +1,14 @@
 package com.nguevara.obdpulse.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -98,69 +100,137 @@ fun DashboardScreen(
     val tick by vm.historyTick.collectAsStateWithLifecycle()
     val trip by vm.trip.collectAsStateWithLifecycle()
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // ---- Medidores principales ----
-        SectionCard(contentPadding = 10) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val rpm = values[Metrics.RPM]
-                val rpmMax = ceil((settings.redlineRpm + 1500) / 1000.0) * 1000.0
-                ArcGauge(
-                    value = rpm,
-                    min = 0.0,
-                    max = rpmMax,
-                    title = "rpm ×1000",
-                    unit = "rpm",
-                    valueText = Units.format(rpm, 0),
-                    color = Palette.Cyan,
-                    redFrom = settings.redlineRpm.toDouble(),
-                    majorTicks = (rpmMax / 1000).toInt(),
-                    tickLabel = { (it / 1000).roundToInt().toString() },
-                    modifier = Modifier.weight(1f),
-                )
-                val speed = values[Metrics.SPEED]
-                ArcGauge(
-                    value = speed,
-                    min = 0.0,
-                    max = 200.0,
-                    title = "velocidad",
-                    unit = "km/h",
-                    valueText = Units.format(speed, 0),
-                    color = Palette.Amber,
-                    majorTicks = 5,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+    val tiles = remember(connected.info) { tileKeys(vm) }
+    val rpm = values[Metrics.RPM]
+    val rpmMax = ceil((settings.redlineRpm + 1500) / 1000.0) * 1000.0
+    val speed = values[Metrics.SPEED]
 
-        // ---- Anillos ----
-        SectionCard(contentPadding = 12) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Ring(vm, settings, values, Metrics.COOLANT, Palette.Green, warnC = 105.0, dangerC = 112.0, modifier = Modifier.weight(1f))
-                Ring(vm, settings, values, Metrics.LOAD, Palette.Violet, modifier = Modifier.weight(1f))
-                Ring(vm, settings, values, Metrics.THROTTLE, Palette.Pink, modifier = Modifier.weight(1f))
-            }
-        }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val isWide = maxWidth >= 600.dp
 
-        // ---- Tarjetas ----
-        val tiles = remember(connected.info) { tileKeys(vm) }
-        tiles.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEach { key ->
-                    DashTile(vm, settings, values, key, tick, Modifier.weight(1f))
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = if (isWide) 10.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (isWide) {
+                // Diseño horizontal / radio Android: medidores a la izquierda, anillos y viaje a la derecha
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    SectionCard(modifier = Modifier.weight(1.25f), contentPadding = 10) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ArcGauge(
+                                value = rpm,
+                                min = 0.0,
+                                max = rpmMax,
+                                title = "rpm ×1000",
+                                unit = "rpm",
+                                valueText = Units.format(rpm, 0),
+                                color = Palette.Cyan,
+                                redFrom = settings.redlineRpm.toDouble(),
+                                majorTicks = (rpmMax / 1000).toInt(),
+                                tickLabel = { (it / 1000).roundToInt().toString() },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(max = 220.dp),
+                            )
+                            ArcGauge(
+                                value = speed,
+                                min = 0.0,
+                                max = 200.0,
+                                title = "velocidad",
+                                unit = "km/h",
+                                valueText = Units.format(speed, 0),
+                                color = Palette.Amber,
+                                majorTicks = 5,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(max = 220.dp),
+                            )
+                        }
+                    }
+
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SectionCard(contentPadding = 10) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Ring(vm, settings, values, Metrics.COOLANT, Palette.Green, warnC = 105.0, dangerC = 112.0, modifier = Modifier.weight(1f).heightIn(max = 120.dp))
+                                Ring(vm, settings, values, Metrics.LOAD, Palette.Violet, modifier = Modifier.weight(1f).heightIn(max = 120.dp))
+                                Ring(vm, settings, values, Metrics.THROTTLE, Palette.Pink, modifier = Modifier.weight(1f).heightIn(max = 120.dp))
+                            }
+                        }
+                        if (vm.isAvailable(Metrics.SPEED)) {
+                            TripCard(trip, settings, onStart = { vm.startTrip() }, onStop = { vm.stopTrip() })
+                        }
+                    }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
 
-        // ---- Viaje ----
-        if (vm.isAvailable(Metrics.SPEED)) {
-            TripCard(trip, settings, onStart = { vm.startTrip() }, onStop = { vm.stopTrip() })
+                if (tiles.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        tiles.forEach { key ->
+                            DashTile(vm, settings, values, key, tick, Modifier.weight(1f))
+                        }
+                    }
+                }
+            } else {
+                // Diseño vertical clásico para celular
+                SectionCard(contentPadding = 10) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ArcGauge(
+                            value = rpm,
+                            min = 0.0,
+                            max = rpmMax,
+                            title = "rpm ×1000",
+                            unit = "rpm",
+                            valueText = Units.format(rpm, 0),
+                            color = Palette.Cyan,
+                            redFrom = settings.redlineRpm.toDouble(),
+                            majorTicks = (rpmMax / 1000).toInt(),
+                            tickLabel = { (it / 1000).roundToInt().toString() },
+                            modifier = Modifier.weight(1f),
+                        )
+                        ArcGauge(
+                            value = speed,
+                            min = 0.0,
+                            max = 200.0,
+                            title = "velocidad",
+                            unit = "km/h",
+                            valueText = Units.format(speed, 0),
+                            color = Palette.Amber,
+                            majorTicks = 5,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                SectionCard(contentPadding = 12) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Ring(vm, settings, values, Metrics.COOLANT, Palette.Green, warnC = 105.0, dangerC = 112.0, modifier = Modifier.weight(1f))
+                        Ring(vm, settings, values, Metrics.LOAD, Palette.Violet, modifier = Modifier.weight(1f))
+                        Ring(vm, settings, values, Metrics.THROTTLE, Palette.Pink, modifier = Modifier.weight(1f))
+                    }
+                }
+
+                tiles.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pair.forEach { key ->
+                            DashTile(vm, settings, values, key, tick, Modifier.weight(1f))
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+
+                if (vm.isAvailable(Metrics.SPEED)) {
+                    TripCard(trip, settings, onStart = { vm.startTrip() }, onStop = { vm.stopTrip() })
+                }
+            }
         }
     }
 }

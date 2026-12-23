@@ -109,7 +109,17 @@ object Metrics {
         pid(0x4C, "Actuador del acelerador comandado", "Actuador acel.", "%", 0.0, 100.0, 1) { it[0] * 100.0 / 255.0 },
         pid(0x1F, "Tiempo desde el arranque", "Tiempo motor", "s", 0.0, 65535.0, 2) { ab(it) },
         pid(0x21, "Distancia con Check Engine encendido", "Dist. con MIL", "km", 0.0, 65535.0, 2) { ab(it) },
+        pid(0x22, "Presión de riel relativa al múltiple", "Pres. riel rel.", "kPa", 0.0, 5177.0, 2, decimals = 1) { ab(it) * 0.079 },
+        pid(0x23, "Presión de riel (GDI / Diésel)", "Pres. riel", "kPa", 0.0, 655350.0, 2) { ab(it) * 10.0 },
+        pid(0x2C, "EGR comandado", "EGR", "%", 0.0, 100.0, 1) { it[0] * 100.0 / 255.0 },
+        pid(0x30, "Calentamientos desde borrado", "Calentamientos", "", 0.0, 255.0, 1) { it[0].toDouble() },
         pid(0x31, "Distancia desde borrado de códigos", "Dist. desde borrado", "km", 0.0, 65535.0, 2) { ab(it) },
+        pid(0x3E, "Temperatura del catalizador B1S2", "Cat. B1S2", "°C", -40.0, 900.0, 2, kind = Metric.Kind.TEMPERATURE) { ab(it) / 10.0 - 40.0 },
+        pid(0x4D, "Tiempo con Check Engine encendido", "Tiempo MIL", "min", 0.0, 65535.0, 2) { ab(it) },
+        pid(0x4E, "Tiempo desde borrado de códigos", "Tiempo borrado", "min", 0.0, 65535.0, 2) { ab(it) },
+        pid(0x5A, "Posición relativa del pedal", "Pedal rel.", "%", 0.0, 100.0, 1, fast = true) { it[0] * 100.0 / 255.0 },
+        pid(0x61, "Torque demandado del motor", "Torque dem.", "%", -125.0, 130.0, 1, fast = true) { it[0] - 125.0 },
+        pid(0x62, "Torque actual del motor", "Torque act.", "%", -125.0, 130.0, 1, fast = true) { it[0] - 125.0 },
 
         // Magnitudes no-PID
         Metric(VOLTAGE, "Voltaje de la batería", "Batería", "V", 10.0, 16.0, decimals = 1),

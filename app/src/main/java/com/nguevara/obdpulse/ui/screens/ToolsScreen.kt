@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -75,6 +76,9 @@ import com.nguevara.obdpulse.MainViewModel
 import com.nguevara.obdpulse.data.AppSettings
 import com.nguevara.obdpulse.data.EconUnit
 import com.nguevara.obdpulse.data.Units
+import com.nguevara.obdpulse.data.VehicleProfile
+import com.nguevara.obdpulse.obd.Metric
+import com.nguevara.obdpulse.obd.Metrics
 import com.nguevara.obdpulse.obd.TermLine
 import com.nguevara.obdpulse.ui.components.EmptyState
 import com.nguevara.obdpulse.ui.components.Pill
@@ -198,56 +202,96 @@ private fun SensorsSection(
     val metrics = remember(connected.info) { vm.availableMetrics() }
     val tick by vm.historyTick.collectAsStateWithLifecycle()
 
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item {
-            Text(
-                "${metrics.size} magnitudes disponibles · se actualizan en ciclo, las lentas cada 4 ciclos",
-                fontSize = 12.sp,
-                color = Palette.TextMuted,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
-            )
-        }
-        itemsIndexed(metrics, key = { _, m -> m.key }) { index, m ->
-            val samples = remember(tick, m.key) { vm.history(m.key) }
-            val color = Palette.Series[index % Palette.Series.size]
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Palette.Surface)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(m.name, fontSize = 14.sp, color = Palette.TextPrimary, maxLines = 1)
-                    Text(
-                        if (m.pid != null) String.format(Locale.US, "PID %02X", m.pid) else "Calculado",
-                        fontSize = 11.sp,
-                        color = Palette.TextMuted,
-                    )
-                }
-                Sparkline(
-                    samples = samples,
-                    color = color,
-                    modifier = Modifier
-                        .width(64.dp)
-                        .height(22.dp),
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val isWide = maxWidth >= 600.dp
+
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                Text(
+                    "${metrics.size} magnitudes disponibles · se actualizan en ciclo, las lentas cada 4 ciclos",
+                    fontSize = 12.sp,
+                    color = Palette.TextMuted,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
                 )
-                Spacer(Modifier.width(12.dp))
-                Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(92.dp)) {
-                    Text(
-                        Units.display(m, values[m.key], settings),
-                        style = NumberStyle,
-                        fontSize = 18.sp,
-                        color = Palette.TextPrimary,
-                        maxLines = 1,
+            }
+            if (isWide) {
+                val rows = metrics.chunked(2)
+                itemsIndexed(rows, key = { _, pair -> pair.joinToString(",") { it.key } }) { rowIdx, pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEachIndexed { colIdx, m ->
+                            val index = rowIdx * 2 + colIdx
+                            SensorRowItem(
+                                m = m,
+                                samples = remember(tick, m.key) { vm.history(m.key) },
+                                value = values[m.key],
+                                settings = settings,
+                                color = Palette.Series[index % Palette.Series.size],
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else {
+                itemsIndexed(metrics, key = { _, m -> m.key }) { index, m ->
+                    SensorRowItem(
+                        m = m,
+                        samples = remember(tick, m.key) { vm.history(m.key) },
+                        value = values[m.key],
+                        settings = settings,
+                        color = Palette.Series[index % Palette.Series.size],
                     )
-                    Text(Units.unit(m, settings), fontSize = 11.sp, color = color, maxLines = 1)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SensorRowItem(
+    m: Metric,
+    samples: List<com.nguevara.obdpulse.Sample>,
+    value: Double?,
+    settings: AppSettings,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Palette.Surface)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(m.name, fontSize = 14.sp, color = Palette.TextPrimary, maxLines = 1)
+            Text(
+                if (m.pid != null) String.format(Locale.US, "PID %02X", m.pid) else "Calculado",
+                fontSize = 11.sp,
+                color = Palette.TextMuted,
+            )
+        }
+        Sparkline(
+            samples = samples,
+            color = color,
+            modifier = Modifier
+                .width(64.dp)
+                .height(22.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(92.dp)) {
+            Text(
+                Units.display(m, value, settings),
+                style = NumberStyle,
+                fontSize = 18.sp,
+                color = Palette.TextPrimary,
+                maxLines = 1,
+            )
+            Text(Units.unit(m, settings), fontSize = 11.sp, color = color, maxLines = 1)
         }
     }
 }
@@ -506,11 +550,33 @@ private fun formatSize(bytes: Long): String = when {
 @Composable
 private fun SettingsSection(vm: MainViewModel, settings: AppSettings) {
     var showProtocols by remember { mutableStateOf(false) }
+    val vehicles by vm.vehicles.collectAsStateWithLifecycle()
+    val activeVehicleId by vm.activeVehicleId.collectAsStateWithLifecycle()
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (vehicles.isNotEmpty()) {
+            item {
+                SectionCard(title = "Mis vehículos (${vehicles.size})") {
+                    Text(
+                        "Se conservan al actualizar la app. Toca uno para cargar su cilindrada, zona roja y protocolo.",
+                        fontSize = 12.sp,
+                        color = Palette.TextMuted,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    vehicles.forEach { v ->
+                        VehicleSavedRow(
+                            vehicle = v,
+                            isActive = v.id == activeVehicleId,
+                            onSelect = { vm.selectVehicle(v) },
+                            onDelete = { vm.deleteVehicle(v.id) },
+                        )
+                    }
+                }
+            }
+        }
         item {
             SectionCard(title = "Unidades") {
                 Text("Rendimiento de combustible", fontSize = 14.sp, color = Palette.TextPrimary)
@@ -724,5 +790,41 @@ private fun SliderRow(
             ),
         )
         if (help != null) Text(help, fontSize = 12.sp, color = Palette.TextMuted, lineHeight = 16.sp)
+    }
+}
+
+@Composable
+private fun VehicleSavedRow(
+    vehicle: VehicleProfile,
+    isActive: Boolean,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onSelect() }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(
+            selected = isActive,
+            onClick = onSelect,
+            colors = RadioButtonDefaults.colors(selectedColor = Palette.Cyan),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(vehicle.displayName, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Palette.TextPrimary)
+            val details = buildString {
+                append(String.format(Locale.US, "%.1f L", vehicle.displacementL))
+                append(if (vehicle.diesel) " · Diésel" else " · Gasolina")
+                if (vehicle.preferredProtocol != "0") append(" · ATSP${vehicle.preferredProtocol}")
+                if (!vehicle.vin.isNullOrBlank()) append(" · ${vehicle.vin}")
+            }
+            Text(details, fontSize = 11.sp, color = Palette.TextMuted, maxLines = 1)
+        }
+        IconButton(onClick = onDelete) {
+            Icon(Icons.Rounded.Delete, contentDescription = "Eliminar vehículo", tint = Palette.TextMuted)
+        }
     }
 }
