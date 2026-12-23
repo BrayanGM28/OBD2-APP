@@ -67,8 +67,14 @@ import com.nguevara.obdpulse.ui.theme.NumberStyle
 import com.nguevara.obdpulse.ui.theme.Palette
 import kotlin.math.sqrt
 
-private val WINDOWS = listOf(30, 60, 120, 300, 600) // segundos
+private val WINDOWS = listOf(30, 60, 120, 300, 600, 1800, 3600, 7200) // segundos: hasta 2 horas
 private const val MAX_SERIES = 6
+
+private fun formatWindowLabel(seconds: Int): String = when {
+    seconds < 60 -> "${seconds}s"
+    seconds < 3600 -> "${seconds / 60} min"
+    else -> "${seconds / 3600} h"
+}
 
 private enum class ChartMode(val label: String) {
     LINES("Líneas"),
@@ -188,7 +194,7 @@ fun ChartsScreen(
                         FilterChip(
                             selected = windowS == w,
                             onClick = { windowS = w },
-                            label = { Text(if (w < 60) "${w}s" else "${w / 60} min") },
+                            label = { Text(formatWindowLabel(w)) },
                             colors = chipColors(),
                         )
                     }
@@ -560,7 +566,7 @@ private fun ChartCard(
         )
         Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
             Text(
-                if (windowMs >= 60_000) "-${windowMs / 60_000} min" else "-${windowMs / 1000}s",
+                "-${formatWindowLabel((windowMs / 1000).toInt())}",
                 fontSize = 11.sp,
                 color = Palette.TextMuted,
                 modifier = Modifier.weight(1f),

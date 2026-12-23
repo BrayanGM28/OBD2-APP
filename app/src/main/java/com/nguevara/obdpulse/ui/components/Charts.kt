@@ -49,7 +49,20 @@ fun LineChart(
 
     Canvas(modifier) {
         val startTime = endTime - windowMs
-        val visible = samples.filter { it.t in startTime..endTime }
+        val rawVisible = samples.filter { it.t in startTime..endTime }
+        val visible = if (rawVisible.size > 360) {
+            val step = rawVisible.size / 360
+            buildList(362) {
+                var i = 0
+                while (i < rawVisible.size) {
+                    add(rawVisible[i])
+                    i += step
+                }
+                if (lastOrNull() != rawVisible.last()) add(rawVisible.last())
+            }
+        } else {
+            rawVisible
+        }
         labelPaint.textSize = 10.dp.toPx()
 
         // Escala vertical automática con 12 % de margen

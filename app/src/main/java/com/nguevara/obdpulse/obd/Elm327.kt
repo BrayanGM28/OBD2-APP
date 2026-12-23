@@ -179,17 +179,24 @@ class Elm327(private val transport: ObdTransport) {
 
         onStep("Configurando el adaptador…")
         for (cmd in listOf("ATE0", "ATL0", "ATS0", "ATH0", "ATAT1")) send(cmd, 2_000, logIt = true)
-        if (slowEcu) send("ATSTFF", 2_000, logIt = true)
+        send(if (slowEcu) "ATSTFF" else "ATST64", 2_000, logIt = true)
 
         val atiLines = lines(send("ATI", 2_000, logIt = true))
         val version = atiLines.lastOrNull { it.contains("ELM", ignoreCase = true) }
             ?: atiLines.lastOrNull()
             ?: "ELM327"
 
-        val list = candidates.map { it.trim().uppercase(Locale.US) }.filter { it.isNotEmpty() }.distinct()
+        val baseList = candidates.map { it.trim().uppercase(Locale.US) }.filter { it.isNotEmpty() }.distinct()
             .ifEmpty { listOf("0") }
+        val list = if (baseList == listOf("0")) {
+            // Si no hay perfil previo o está en automático, agregar fallback explícito (KWP2000, ISO 9141-2, CAN).
+            listOf("0", "6", "5", "4", "3", "7", "8", "9")
+        } else {
+            baseList
+        }
         val attempts = mutableListOf<Pair<String, String>>()
         var ecuOk = false
+        var probedManually = false
         var lastRaw = ""
         for ((i, p) in list.withIndex()) {
             val label = if (p == "0") "automático" else "${protocolName(p)} (ATSP$p)"
@@ -198,6 +205,24 @@ class Elm327(private val transport: ObdTransport) {
             send("ATSP$p", 2_000, logIt = true)
             lastRaw = send("0100", firstQueryTimeout(p), logIt = true)
             ecuOk = dataLines(lastRaw, "0100").any { it.hex.startsWith("4100") }
+            if (!ecuOk && p in setOf("0", "3", "4", "5")) {
+                // Muchas ECUs K-Line / KWP2000 despiertan en el segundo intento tras BUS INIT.
+                delay(250)
+                lastRaw = send("0100", 5_000, logIt = true)
+                ecuOk = dataLines(lastRaw, "0100").any { it.hex.startsWith("4100") }
+            }
+            if (!ecuOk && p in setOf("3", "4", "5", "6")) {
+                // Algunas ECUs (p. ej. Renault K4M antiguos) no implementan 0100 pero sí responden 010C / 0105.
+                val rpmProbe = send("010C", 3_000, logIt = true)
+                val coolProbe = send("0105", 3_000, logIt = true)
+                if (dataLines(rpmProbe, "010C").any { it.hex.startsWith("410C") } ||
+                    dataLines(coolProbe, "0105").any { it.hex.startsWith("4105") }
+                ) {
+                    lastRaw = rpmProbe
+                    ecuOk = true
+                    probedManually = true
+                }
+            }
             attempts += p to (if (ecuOk) "Responde" else shortFailure(lastRaw))
             if (ecuOk) break
         }
@@ -213,7 +238,8 @@ class Elm327(private val transport: ObdTransport) {
         var vin: String? = null
         if (ecuOk) {
             onStep("Leyendo sensores disponibles…")
-            supported = supportedPids()
+            supported = if (probedManually) probeCommonPids() else supportedPids()
+            if (supported.isEmpty()) supported = probeCommonPids()
             onStep("Leyendo VIN…")
             vin = readVin()
         }
@@ -317,6 +343,19 @@ class Elm327(private val transport: ObdTransport) {
             // El último bit de cada mapa indica si existe el siguiente rango.
             if (!result.contains(base + 0x20)) break
             base += 0x20
+        }
+        return result
+    }
+
+    /** Sondeo directo de PIDs comunes para ECUs que no implementan el bitmap 0100. */
+    private suspend fun probeCommonPids(): Set<Int> {
+        val candidates = listOf(
+            0x01, 0x04, 0x05, 0x06, 0x07, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+            0x10, 0x11, 0x14, 0x1F, 0x2F, 0x33, 0x42, 0x46, 0x5C,
+        )
+        val result = sortedSetOf<Int>()
+        for (pid in candidates) {
+            if (queryMode01(pid, timeoutMs = 1_500).isNotEmpty()) result += pid
         }
         return result
     }
@@ -661,6 +700,9 @@ class Elm327(private val transport: ObdTransport) {
             val out = mutableListOf<Frame>()
             for (original in lines(raw)) {
                 var line = original.replace(" ", "").uppercase(Locale.US)
+                    .removePrefix("SEARCHING...")
+                    .removePrefix("BUSINIT:OK")
+                    .removePrefix("BUSINIT:...OK")
                 if (line == cmd) continue
                 var index: Int? = null
                 val m = FRAME_INDEX.matchEntire(line)

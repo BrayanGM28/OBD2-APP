@@ -1,14 +1,18 @@
 package com.nguevara.obdpulse.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Bluetooth
@@ -76,9 +80,6 @@ fun AppRoot(vm: MainViewModel = viewModel()) {
     val profile by vm.activeProfile.collectAsStateWithLifecycle()
     val scannedVehiclePending by vm.scannedVehiclePending.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val useNavigationRail = configuration.screenWidthDp >= 720 &&
-        configuration.screenWidthDp > configuration.screenHeightDp
 
     // Avisos cortos del ViewModel (protocolo aprendido, resultado de escaneos…)
     LaunchedEffect(Unit) {
@@ -105,78 +106,93 @@ fun AppRoot(vm: MainViewModel = viewModel()) {
         onDispose { view.keepScreenOn = false }
     }
 
-    Scaffold(
-        containerColor = Palette.Background,
-        topBar = { Header(conn, values[Metrics.VOLTAGE], profile?.let { "${it.title} ${it.year}" }) },
-        bottomBar = {
-            if (!useNavigationRail) {
-                NavigationBar(containerColor = Palette.Surface, tonalElevation = 0.dp) {
-                    Tab.entries.forEach { t ->
-                        NavigationBarItem(
-                            selected = tab == t,
-                            onClick = { tab = t },
-                            icon = { Icon(t.icon, contentDescription = t.label) },
-                            label = { Text(t.label, fontSize = 11.sp, maxLines = 1) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Palette.Cyan,
-                                selectedTextColor = Palette.Cyan,
-                                indicatorColor = Palette.Cyan.copy(alpha = 0.16f),
-                                unselectedIconColor = Palette.TextMuted,
-                                unselectedTextColor = Palette.TextMuted,
-                            ),
-                        )
-                    }
-                }
-            }
-        },
-    ) { padding ->
-        Row(Modifier.padding(padding).fillMaxSize()) {
-            if (useNavigationRail) {
-                NavigationRail(containerColor = Palette.Surface) {
-                    Tab.entries.forEach { t ->
-                        NavigationRailItem(
-                            selected = tab == t,
-                            onClick = { tab = t },
-                            icon = { Icon(t.icon, contentDescription = t.label) },
-                            label = { Text(t.label, fontSize = 10.sp, maxLines = 1) },
-                            alwaysShowLabel = true,
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = Palette.Cyan,
-                                selectedTextColor = Palette.Cyan,
-                                indicatorColor = Palette.Cyan.copy(alpha = 0.16f),
-                                unselectedIconColor = Palette.TextMuted,
-                                unselectedTextColor = Palette.TextMuted,
-                            ),
-                        )
-                    }
-                }
-            }
-            Box(Modifier.weight(1f).fillMaxSize()) {
-                val goConnect = { tab = Tab.CONNECT }
-                when (tab) {
-                    Tab.CONNECT -> ConnectScreen(vm, conn, settings)
-                    Tab.DASHBOARD -> DashboardScreen(vm, conn, settings, values, goConnect)
-                    Tab.CHARTS -> ChartsScreen(vm, conn, settings, values, goConnect)
-                    Tab.DIAGNOSTICS -> DiagnosticsScreen(vm, conn, goConnect)
-                    Tab.TOOLS -> ToolsScreen(vm, conn, settings, values)
-                }
-            }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val useNavigationRail = maxWidth >= 600.dp && maxWidth > maxHeight
 
-            val connected = conn as? ConnState.Connected
-            val vehicleMismatch = connected?.info?.vin?.let { vin ->
-                profile?.vin?.let { savedVin -> !vin.equals(savedVin, ignoreCase = true) } ?: true
-            } == true
-            if (connected != null && connected.info.ecuOk && connected.device.type != LinkType.DEMO &&
-                !scannedVehiclePending && (profile == null || vehicleMismatch)
-            ) {
-                UnknownVehicleRegistrationDialog(vm, vehicleMismatch)
+        Scaffold(
+            containerColor = Palette.Background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                Header(
+                    conn = conn,
+                    voltage = values[Metrics.VOLTAGE],
+                    vehicle = profile?.let { "${it.title} ${it.year}" },
+                    compact = useNavigationRail,
+                )
+            },
+            bottomBar = {
+                if (!useNavigationRail) {
+                    NavigationBar(containerColor = Palette.Surface, tonalElevation = 0.dp) {
+                        Tab.entries.forEach { t ->
+                            NavigationBarItem(
+                                selected = tab == t,
+                                onClick = { tab = t },
+                                icon = { Icon(t.icon, contentDescription = t.label) },
+                                label = { Text(t.label, fontSize = 11.sp, maxLines = 1) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = Palette.Cyan,
+                                    selectedTextColor = Palette.Cyan,
+                                    indicatorColor = Palette.Cyan.copy(alpha = 0.16f),
+                                    unselectedIconColor = Palette.TextMuted,
+                                    unselectedTextColor = Palette.TextMuted,
+                                ),
+                            )
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            Row(Modifier.padding(padding).fillMaxSize()) {
+                if (useNavigationRail) {
+                    NavigationRail(
+                        containerColor = Palette.Surface,
+                        windowInsets = WindowInsets(0),
+                    ) {
+                        Tab.entries.forEach { t ->
+                            NavigationRailItem(
+                                selected = tab == t,
+                                onClick = { tab = t },
+                                icon = { Icon(t.icon, contentDescription = t.label) },
+                                label = { Text(t.label, fontSize = 10.sp, maxLines = 1) },
+                                alwaysShowLabel = true,
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = Palette.Cyan,
+                                    selectedTextColor = Palette.Cyan,
+                                    indicatorColor = Palette.Cyan.copy(alpha = 0.16f),
+                                    unselectedIconColor = Palette.TextMuted,
+                                    unselectedTextColor = Palette.TextMuted,
+                                ),
+                            )
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxSize()) {
+                    val goConnect = { tab = Tab.CONNECT }
+                    when (tab) {
+                        Tab.CONNECT -> ConnectScreen(vm, conn, settings)
+                        Tab.DASHBOARD -> DashboardScreen(vm, conn, settings, values, goConnect)
+                        Tab.CHARTS -> ChartsScreen(vm, conn, settings, values, goConnect)
+                        Tab.DIAGNOSTICS -> DiagnosticsScreen(vm, conn, goConnect)
+                        Tab.TOOLS -> ToolsScreen(vm, conn, settings, values)
+                    }
+                }
+
+                val connected = conn as? ConnState.Connected
+                val vehicleMismatch = connected?.info?.vin?.let { vin ->
+                    profile?.vin?.let { savedVin -> !vin.equals(savedVin, ignoreCase = true) } ?: true
+                } == true
+                if (connected != null && connected.device.type != LinkType.DEMO &&
+                    !scannedVehiclePending && (profile == null || vehicleMismatch)
+                ) {
+                    UnknownVehicleRegistrationDialog(vm, vehicleMismatch)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Header(conn: ConnState, voltage: Double?, vehicle: String?) {
+private fun Header(conn: ConnState, voltage: Double?, vehicle: String?, compact: Boolean = false) {
     val (dotColor, status) = when (conn) {
         is ConnState.Idle -> Palette.TextMuted to "Sin conexión"
         is ConnState.Connecting -> Palette.Amber to "Conectando a ${conn.device.name}…"
@@ -190,22 +206,44 @@ private fun Header(conn: ConnState, voltage: Double?, vehicle: String?) {
     Row(
         Modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
+            .then(
+                if (compact) {
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp)
+                } else {
+                    Modifier
+                        .statusBarsPadding()
+                        .padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 8.dp)
+                },
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text("OBD Pulse", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StatusDot(dotColor)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (vehicle != null) "$status · $vehicle" else status,
-                    fontSize = 12.sp,
-                    color = Palette.TextSecondary,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
+        if (compact) {
+            Text("OBD Pulse", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
+            Spacer(Modifier.width(12.dp))
+            StatusDot(dotColor)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (vehicle != null) "$status · $vehicle" else status,
+                fontSize = 12.sp,
+                color = Palette.TextSecondary,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Column(Modifier.weight(1f)) {
+                Text("OBD Pulse", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusDot(dotColor)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (vehicle != null) "$status · $vehicle" else status,
+                        fontSize = 12.sp,
+                        color = Palette.TextSecondary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         if (voltage != null && conn is ConnState.Connected) {

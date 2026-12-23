@@ -1452,8 +1452,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         val DEMO_DEVICE = ObdDevice("Simulador ELM327", "DEMO", LinkType.DEMO)
 
-        private const val MAX_HISTORY = 4_000
-        private const val MAX_HISTORY_MS = 10 * 60 * 1000L
+        private const val MAX_HISTORY = 25_000
+        private const val MAX_HISTORY_MS = 2 * 60 * 60 * 1000L
         private const val MAX_TERMINAL = 400
         private const val ALERT_CONFIRMATION_SAMPLES = 3
         private const val MAX_ACTIVE_ALERTS = 5
