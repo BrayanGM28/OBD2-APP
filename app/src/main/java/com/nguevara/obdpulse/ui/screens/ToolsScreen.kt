@@ -1,5 +1,6 @@
 package com.nguevara.obdpulse.ui.screens
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -717,29 +718,58 @@ private fun TripsSection(vm: MainViewModel) {
     val context = LocalContext.current
     val files by vm.tripFiles.collectAsStateWithLifecycle()
     val trip by vm.trip.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     var toDelete by remember { mutableStateOf<File?>(null) }
 
     LaunchedEffect(Unit) { vm.refreshTripFiles() }
 
-    if (files.isEmpty() && !trip.active) {
-        EmptyState(
-            icon = Icons.Rounded.Description,
-            title = "Sin viajes guardados",
-            message = "Inicia un registro desde el Tablero. Cada viaje se guarda como un archivo CSV que puedes abrir en Excel, Python o MATLAB.",
-        )
-        return
-    }
+    val intervalOptions = listOf(500 to "0.5 s", 1000 to "1 s", 2000 to "2 s", 5000 to "5 s", 10000 to "10 s")
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        item {
+            SectionCard(title = "Frecuencia de guardado CSV") {
+                Text(
+                    "Intervalo mínimo entre filas al grabar un viaje (evita saturar la app en viajes largos).",
+                    fontSize = 12.sp,
+                    color = Palette.TextSecondary,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    intervalOptions.forEach { (ms, label) ->
+                        FilterChip(
+                            selected = settings.tripSampleIntervalMs == ms,
+                            onClick = { vm.updateSettings { it.copy(tripSampleIntervalMs = ms) } },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Palette.Cyan.copy(alpha = 0.18f),
+                                selectedLabelColor = Palette.Cyan,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
         if (trip.active) {
             item {
                 Notice(
                     "Hay un viaje grabándose (${formatDuration(trip.elapsedS)}, ${Units.format(trip.distanceKm, 2)} km). " +
                         "Detenlo desde el Tablero para que aparezca aquí.",
                     Palette.Red,
+                )
+            }
+        }
+        if (files.isEmpty() && !trip.active) {
+            item {
+                EmptyState(
+                    icon = Icons.Rounded.Description,
+                    title = "Sin viajes guardados",
+                    message = "Inicia un registro desde el Tablero. Cada viaje se guarda como un archivo CSV que puedes abrir en Excel, Python o MATLAB.",
                 )
             }
         }
@@ -750,13 +780,15 @@ private fun TripsSection(vm: MainViewModel) {
                 onDelete = { toDelete = f },
             )
         }
-        item {
-            Text(
-                "Columnas: fecha y hora, segundos desde el inicio y una columna por sensor (punto decimal, separado por comas).",
-                fontSize = 12.sp,
-                color = Palette.TextMuted,
-                modifier = Modifier.padding(4.dp),
-            )
+        if (files.isNotEmpty()) {
+            item {
+                Text(
+                    "Columnas: fecha y hora, segundos desde el inicio y una columna por sensor (punto decimal, separado por comas).",
+                    fontSize = 12.sp,
+                    color = Palette.TextMuted,
+                    modifier = Modifier.padding(4.dp),
+                )
+            }
         }
     }
 
@@ -807,9 +839,14 @@ private fun shareCsv(context: Context, file: File) {
             type = "text/csv"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, "Viaje OBD Pulse · ${file.nameWithoutExtension}")
+            putExtra(Intent.EXTRA_TITLE, file.name)
+            clipData = ClipData.newUri(context.contentResolver, file.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(send, "Compartir viaje"))
+        val chooser = Intent.createChooser(send, "Compartir viaje CSV").apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(chooser)
     } catch (e: Exception) {
         Toast.makeText(context, "No se pudo compartir: ${e.message}", Toast.LENGTH_LONG).show()
     }

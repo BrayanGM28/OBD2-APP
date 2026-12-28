@@ -1,11 +1,16 @@
 package com.nguevara.obdpulse.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +30,7 @@ import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Opacity
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Whatshot
@@ -33,7 +39,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,6 +59,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nguevara.obdpulse.ConnState
 import com.nguevara.obdpulse.MainViewModel
@@ -207,7 +216,7 @@ fun DashboardScreen(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .then(if (wideLayout) Modifier.widthIn(max = 300.dp) else Modifier)
+                            .then(if (wideLayout) Modifier.widthIn(max = 260.dp).heightIn(max = 220.dp) else Modifier)
                             .combinedClickable(onClick = {}, onLongClick = { editingSlot = index }),
                     )
                 }
@@ -229,7 +238,7 @@ fun DashboardScreen(
                         listOf(Palette.Green, Palette.Violet, Palette.Pink)[slot - 2],
                         modifier = Modifier
                             .weight(1f)
-                            .then(if (wideLayout) Modifier.widthIn(max = 175.dp) else Modifier),
+                            .then(if (wideLayout) Modifier.widthIn(max = 155.dp).heightIn(max = 145.dp) else Modifier),
                         warnC = when (dashboardSlots[slot]) {
                             Metrics.COOLANT -> 105.0
                             Metrics.OIL_TEMP -> 130.0
@@ -274,6 +283,7 @@ fun DashboardScreen(
 
         // ---- Viaje ----
         if (vm.isAvailable(Metrics.SPEED)) {
+            val lastFile = if (!trip.active) vm.lastCompletedTripFile() else null
             TripCard(
                 trip = trip,
                 settings = settings,
@@ -282,6 +292,8 @@ fun DashboardScreen(
                 recordGps = recordGps,
                 onRecordGpsChange = { recordGps = it },
                 onMetricToggle = vm::setTripMetric,
+                onSampleIntervalChange = { ms -> vm.updateSettings { it.copy(tripSampleIntervalMs = ms) } },
+                onShareLastTrip = lastFile?.let { f -> { shareTripCsvFromDash(context, f) } },
                 onStart = {
                     if (recordGps) {
                         val fineGranted = ContextCompat.checkSelfPermission(
@@ -488,6 +500,8 @@ private fun TripCard(
     recordGps: Boolean,
     onRecordGpsChange: (Boolean) -> Unit,
     onMetricToggle: (String, Boolean) -> Unit,
+    onSampleIntervalChange: (Int) -> Unit,
+    onShareLastTrip: (() -> Unit)?,
     onStart: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -546,10 +560,35 @@ private fun TripCard(
                 }
                 Text("${metrics.count { it.key in selectedMetricKeys }} seleccionadas", color = Palette.TextMuted, fontSize = 11.sp)
             }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Frecuencia:", fontSize = 12.sp, color = Palette.TextSecondary)
+                listOf(500 to "0.5s", 1000 to "1s", 2000 to "2s", 5000 to "5s", 10000 to "10s").forEach { (ms, lbl) ->
+                    FilterChip(
+                        selected = settings.tripSampleIntervalMs == ms,
+                        onClick = { onSampleIntervalChange(ms) },
+                        label = { Text(lbl, fontSize = 11.sp) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.FiberManualRecord, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text("Iniciar registro de viaje")
+            }
+            if (onShareLastTrip != null) {
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(onClick = onShareLastTrip, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Share, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Compartir último viaje CSV")
+                }
             }
         }
         Text(
@@ -621,4 +660,24 @@ fun formatDuration(seconds: Long): String {
     val m = (seconds % 3600) / 60
     val s = seconds % 60
     return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%02d:%02d", m, s)
+}
+
+private fun shareTripCsvFromDash(context: Context, file: java.io.File) {
+    try {
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "Viaje OBD Pulse · ${file.nameWithoutExtension}")
+            putExtra(Intent.EXTRA_TITLE, file.name)
+            clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(send, "Compartir viaje CSV").apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(chooser)
+    } catch (e: Exception) {
+        Toast.makeText(context, "No se pudo compartir: ${e.message}", Toast.LENGTH_LONG).show()
+    }
 }

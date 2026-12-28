@@ -36,6 +36,7 @@ data class AppSettings(
     val powerCalcMethod: PowerCalcMethod = PowerCalcMethod.AUTO,
     val protocol: String = "0",
     val pollDelayMs: Int = 0,
+    val tripSampleIntervalMs: Int = 1000,
     val keepScreenOn: Boolean = true,
     val lastDevice: ObdDevice? = null,
     /** Vehículo del garaje en uso (null = ninguno: se usan los valores de arriba). */
@@ -84,6 +85,7 @@ class SettingsStore(context: Context) {
                 .getOrDefault(PowerCalcMethod.AUTO),
             protocol = prefs.getString("protocol", "0") ?: "0",
             pollDelayMs = prefs.getInt("poll_delay", 0),
+            tripSampleIntervalMs = prefs.getInt("trip_sample_interval_ms", 1000),
             keepScreenOn = prefs.getBoolean("keep_screen", true),
             lastDevice = last,
             activeProfileId = prefs.getString("active_profile", null),
@@ -107,6 +109,7 @@ class SettingsStore(context: Context) {
             putString("power_calc_method", s.powerCalcMethod.name)
             putString("protocol", s.protocol)
             putInt("poll_delay", s.pollDelayMs)
+            putInt("trip_sample_interval_ms", s.tripSampleIntervalMs)
             putBoolean("keep_screen", s.keepScreenOn)
             putString("active_profile", s.activeProfileId)
             if (s.dashboardMetricKeys.isEmpty()) {

@@ -12,15 +12,26 @@ android {
         applicationId = "com.nguevara.obdpulse"
         minSdk = 26          // Android 8.0 o superior
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.2.1"
+        versionCode = 5
+        versionName = "1.3.0"
+    }
+
+    signingConfigs {
+        create("persistentDebug") {
+            storeFile = file("obdpulse-debug.jks")
+            storePassword = "obdpulse123"
+            keyAlias = "obdpulse"
+            keyPassword = "obdpulse123"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("persistentDebug")
+        }
         release {
             isMinifyEnabled = false
-            // Firmado con la llave de depuración para poder instalarlo directamente.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("persistentDebug")
         }
     }
 
@@ -53,4 +64,5 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 }

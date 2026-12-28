@@ -25,10 +25,13 @@ import com.nguevara.obdpulse.bt.LinkType
 import com.nguevara.obdpulse.bt.ObdDevice
 import com.nguevara.obdpulse.bt.ObdTransport
 import com.nguevara.obdpulse.bt.TransportException
+import com.nguevara.obdpulse.data.AlertHistoryStore
 import com.nguevara.obdpulse.data.AppSettings
 import com.nguevara.obdpulse.data.PowerCalcMethod
 import com.nguevara.obdpulse.data.GarageStore
+import com.nguevara.obdpulse.data.SavedAlertRecord
 import com.nguevara.obdpulse.data.SettingsStore
+import com.nguevara.obdpulse.data.Units
 import com.nguevara.obdpulse.data.VehicleDbStore
 import com.nguevara.obdpulse.data.TripRecorder
 import com.nguevara.obdpulse.data.TripRecordingService
@@ -175,6 +178,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val values: StateFlow<Map<String, Double>> = _values.asStateFlow()
     private val _vehicleAlerts = MutableStateFlow<List<VehicleMetricAlert>>(emptyList())
     val vehicleAlerts: StateFlow<List<VehicleMetricAlert>> = _vehicleAlerts.asStateFlow()
+    private val alertHistoryStore = AlertHistoryStore(app)
+    val alertHistory: StateFlow<List<SavedAlertRecord>> = alertHistoryStore.records
     private val alertStreaks = mutableMapOf<String, Int>()
 
     /** Historial para las gráficas. [historyTick] cambia cada vez que llega un ciclo nuevo. */
@@ -901,6 +906,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     else -> null
                 }
             }
+            Metrics.VOLTAGE -> when {
+                value < 11.8 -> "Voltaje de batería bajo (${String.format(Locale.US, "%.1f", value)} V); revisa batería o carga del alternador."
+                value > 15.2 -> "Sobrevoltaje (${String.format(Locale.US, "%.1f", value)} V); el regulador del alternador podría estar cargando en exceso."
+                else -> null
+            }
+            Metrics.IAT -> if (value > 65.0) {
+                "Temperatura de admisión alta (${String.format(Locale.US, "%.0f", value)} °C); revisa flujo de aire o intercooler."
+            } else {
+                null
+            }
+            Metrics.BOOST -> {
+                val isDiesel = activeProfile.value?.isDiesel ?: settings.value.diesel
+                val maxBoost = if (isDiesel) 2.5 else 1.6
+                if (value > maxBoost) {
+                    "Sobrepresión de turbo (${String.format(Locale.US, "%.2f", value)} bar); supera el umbral orientativo."
+                } else {
+                    null
+                }
+            }
+            Metrics.EGT -> if (value > 900.0) {
+                "Temperatura de gases de escape alta (${String.format(Locale.US, "%.0f", value)} °C); reduce carga sostenida."
+            } else {
+                null
+            }
+            Metrics.DPF_TEMP -> if (value > 700.0) {
+                "Temperatura DPF elevada (${String.format(Locale.US, "%.0f", value)} °C); posible regeneración activa o saturación."
+            } else {
+                null
+            }
+            Metrics.RPM -> {
+                val redline = activeProfile.value?.redlineRpm ?: settings.value.redlineRpm
+                if (value >= redline.toDouble()) {
+                    "Motor en zona roja (${value.toInt()} rpm ≥ $redline rpm)."
+                } else {
+                    null
+                }
+            }
             else -> null
         }
         if (reason == null || value.isNaN() || value.isInfinite()) {
@@ -911,16 +953,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val streak = (alertStreaks[key] ?: 0) + 1
         alertStreaks[key] = streak
         if (streak < ALERT_CONFIRMATION_SAMPLES) return
+        val carName = activeProfile.value?.let { "${it.title} ${it.year}" } ?: "vehículo conectado"
         val alert = VehicleMetricAlert(
             metricKey = key,
             value = value,
             message = reason,
-            vehicleName = activeProfile.value?.let { "${it.title} ${it.year}" } ?: "vehículo conectado",
+            vehicleName = carName,
         )
         _vehicleAlerts.update { alerts ->
             (alerts.filterNot { it.metricKey == key } + alert).takeLast(MAX_ACTIVE_ALERTS)
         }
+        alertHistoryStore.recordIfNeeded(
+            metricKey = key,
+            metricShort = metric.short,
+            valueText = Units.display(metric, value, settings.value),
+            unit = Units.unit(metric, settings.value),
+            message = reason,
+            vehicleName = carName,
+        )
     }
+
+    fun clearAlertHistory() = alertHistoryStore.clear()
 
     fun history(key: String): List<Sample> = synchronized(history) { history[key]?.toList() ?: emptyList() }
 
@@ -1101,7 +1154,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val vehicleFilename = profile?.let { "${it.title}_${it.year}" }
             ?: connectedInfo?.vin
             ?: "vehiculo_sin_registro"
-        tripRecorder.start(columns, recordGps = locationProvider != null, vehicleName = vehicleFilename)
+        tripRecorder.start(
+            columns = columns,
+            recordGps = locationProvider != null,
+            vehicleName = vehicleFilename,
+            sampleIntervalMs = settings.value.tripSampleIntervalMs,
+        )
         if (locationProvider != null) {
             val listener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
@@ -1147,6 +1205,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _trip.value = tripRecorder.state
         refreshTripFiles()
     }
+
+    fun lastCompletedTripFile(): File? = tripRecorder.lastCompletedFile
 
     private fun stopTripLocationUpdates() {
         val listener = tripLocationListener ?: return

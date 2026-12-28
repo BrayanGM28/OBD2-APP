@@ -87,6 +87,7 @@ fun DiagnosticsScreen(vm: MainViewModel, conn: ConnState, onGoConnect: () -> Uni
 
     val diag by vm.diag.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val alertHistory by vm.alertHistory.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
     var showFuelGuide by remember { mutableStateOf(false) }
     var showEngineInfo by remember { mutableStateOf(false) }
@@ -362,6 +363,43 @@ fun DiagnosticsScreen(vm: MainViewModel, conn: ConnState, onGoConnect: () -> Uni
                         color = Palette.TextMuted,
                         lineHeight = 17.sp,
                     )
+                }
+            }
+        }
+
+        // ---- Historial de alertas guardadas ----
+        if (alertHistory.isNotEmpty()) {
+            item {
+                SectionCard(
+                    title = "Alertas registradas (${alertHistory.size})",
+                    trailing = {
+                        TextButton(onClick = { vm.clearAlertHistory() }) {
+                            Text("Limpiar", fontSize = 12.sp, color = Palette.Cyan)
+                        }
+                    },
+                ) {
+                    Text(
+                        "Se guardan automáticamente al detectar valores fuera de rango mientras la app está conectada.",
+                        fontSize = 12.sp,
+                        color = Palette.TextMuted,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    alertHistory.take(15).forEach { record ->
+                        val dateText = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(record.timestamp))
+                        Column(Modifier.padding(vertical = 5.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "${record.metricShort}: ${record.valueText} ${record.unit}".trim(),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Palette.Amber,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text("$dateText · ${record.vehicleName}", fontSize = 11.sp, color = Palette.TextMuted)
+                            }
+                            Text(record.message, fontSize = 12.sp, color = Palette.TextSecondary, lineHeight = 16.sp)
+                        }
+                    }
                 }
             }
         }

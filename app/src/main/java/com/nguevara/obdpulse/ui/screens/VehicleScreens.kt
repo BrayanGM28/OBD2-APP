@@ -2,6 +2,8 @@ package com.nguevara.obdpulse.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,11 +32,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Remove
@@ -93,6 +97,7 @@ import com.nguevara.obdpulse.vehicle.OnlineService
 import com.nguevara.obdpulse.vehicle.ProtocolRecommendation
 import com.nguevara.obdpulse.vehicle.Transmission
 import com.nguevara.obdpulse.vehicle.VehicleProfile
+import com.nguevara.obdpulse.vehicle.VinCameraScanner
 import com.nguevara.obdpulse.vehicle.VinInfo
 import com.nguevara.obdpulse.vehicle.VinDecoder
 import kotlinx.coroutines.launch
@@ -402,6 +407,7 @@ fun VehicleSetupOnConnectDialog(
     var vinText by remember { mutableStateOf("") }
     var vinBusy by remember { mutableStateOf(false) }
     var vinResult by remember { mutableStateOf<String?>(null) }
+    var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
     val rec = remember(p, db) { vm.recommendation(p) }
 
     fun decodeVin() {
@@ -420,6 +426,42 @@ fun VehicleSetupOnConnectDialog(
                     info.warning?.let { append("\n").append(it) }
                 }
             }.onFailure { vinResult = it.message ?: "No se pudo decodificar el VIN." }
+        }
+    }
+
+    fun scanVinUri(uri: Uri) {
+        scope.launch {
+            vinBusy = true
+            vinResult = "Leyendo VIN de la imagen…"
+            val found = runCatching { VinCameraScanner.extractVinFromUri(context, uri) }.getOrNull()
+            vinBusy = false
+            if (found != null) {
+                vinText = found
+                vinResult = "VIN detectado: $found. Consultando datos…"
+                decodeVin()
+            } else {
+                vinResult = "No se encontró un VIN de 17 caracteres en la foto. Acerca más la cámara a la tarjeta de propiedad o ingrésalo manualmente."
+            }
+        }
+    }
+
+    val takeVinPhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = pendingPhotoUri
+        pendingPhotoUri = null
+        if (ok && uri != null) scanVinUri(uri)
+    }
+
+    val pickVinImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scanVinUri(uri)
+    }
+
+    fun launchCameraForVin() {
+        runCatching {
+            val uri = VinCameraScanner.createTempPhotoUri(context)
+            pendingPhotoUri = uri
+            takeVinPhoto.launch(uri)
+        }.onFailure {
+            vinResult = "No se pudo abrir la cámara: ${it.message}"
         }
     }
 
@@ -553,7 +595,11 @@ fun VehicleSetupOnConnectDialog(
                             colors = fieldColors(),
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Button(onClick = { decodeVin() }, enabled = vinText.length == 17 && !vinBusy) {
                                 if (vinBusy) {
                                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.Background)
@@ -562,6 +608,16 @@ fun VehicleSetupOnConnectDialog(
                                 }
                                 Spacer(Modifier.width(6.dp))
                                 Text("Buscar en internet")
+                            }
+                            OutlinedButton(onClick = { launchCameraForVin() }, enabled = !vinBusy) {
+                                Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Foto tarjeta")
+                            }
+                            OutlinedButton(onClick = { pickVinImage.launch("image/*") }, enabled = !vinBusy) {
+                                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Galería")
                             }
                         }
                         vinResult?.let {
@@ -794,7 +850,11 @@ fun VehicleEditorDialog(vm: MainViewModel, initial: VehicleProfile, isNew: Boole
                         colors = fieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Button(onClick = { decodeVin() }, enabled = vinText.length == 17 && !vinBusy) {
                             if (vinBusy) {
                                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.Background)
@@ -803,6 +863,16 @@ fun VehicleEditorDialog(vm: MainViewModel, initial: VehicleProfile, isNew: Boole
                             }
                             Spacer(Modifier.width(6.dp))
                             Text("Decodificar")
+                        }
+                        OutlinedButton(onClick = { launchCameraForVin() }, enabled = !vinBusy) {
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Foto tarjeta")
+                        }
+                        OutlinedButton(onClick = { pickVinImage.launch("image/*") }, enabled = !vinBusy) {
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Galería")
                         }
                         val carVin = vm.connectedVin()
                         if (carVin != null && carVin != vinText) {

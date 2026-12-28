@@ -425,6 +425,24 @@ object Metrics {
         pid(0x4E, "Tiempo desde borrado de códigos", "Tiempo desde borrado", "min", 0.0, 65535.0, 2, category = C_COUNT,
             description = "Minutos acumulados con el motor encendido desde que se borraron los códigos de error.") { ab(it) },
 
+        pid(0x32, "Presión de vapor EVAP", "Pres. EVAP", "Pa", -8192.0, 8191.75, 2, decimals = 1, category = C_EMIS,
+            description = "Presión o vacío en el tanque y línea de vapores de combustible (EVAP). Permite detectar fugas pequeñas o válvulas de purga abiertas.") { d ->
+            val raw = ((d[0] shl 8) or d[1]).toShort().toInt()
+            raw / 4.0
+        },
+
+        pid(0x3E, "Temperatura del catalizador B1S2", "Cat. B1S2", "°C", -40.0, 900.0, 2, kind = Metric.Kind.TEMPERATURE, category = C_TEMP,
+            description = "Temperatura medida o estimada en la salida del catalizador (banco 1, sensor 2). Ayuda a verificar su eficiencia térmica.") { ab(it) / 10.0 - 40.0 },
+
+        pid(0x5A, "Posición relativa del pedal", "Pedal rel.", "%", 0.0, 100.0, 1, fast = true, category = C_DRIVE,
+            description = "Porcentaje relativo del pedal del acelerador respecto al punto de reposo aprendido por la ECU.") { it[0] * 100.0 / 255.0 },
+
+        pid(0x61, "Torque demandado por el conductor", "Torque dem.", "%", -125.0, 130.0, 1, fast = true, category = C_ENGINE,
+            description = "Porcentaje de torque solicitado por el conductor respecto al par de referencia del motor.") { it[0] - 125.0 },
+
+        pid(0x8E, "Torque de fricción del motor", "Fricción motor", "%", -125.0, 130.0, 1, category = C_ENGINE,
+            description = "Porcentaje de par absorbido por fricción interna y accesorios del motor.") { it[0] - 125.0 },
+
         pid(0xA6, "Odómetro", "Odómetro", "km", 0.0, 999999.0, 4, decimals = 1, category = C_COUNT,
             description = "Kilometraje total acumulado del vehículo reportado por la ECU.") { d ->
             ((d[0].toLong() shl 24) or (d[1].toLong() shl 16) or (d[2].toLong() shl 8) or d[3].toLong()) / 10.0

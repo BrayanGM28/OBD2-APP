@@ -34,19 +34,32 @@ class TripRecorder(private val dir: File) {
         private set
 
     private var writer: BufferedWriter? = null
+    private var currentFile: File? = null
     private var columns: List<Metric> = emptyList()
     private var lastSampleMs = 0L
+    private var lastWriteMs = 0L
+    private var lastFlushMs = 0L
+    private var rowsSinceFlush = 0
+    private var sampleIntervalMs = 1000L
     private var speedTimeSum = 0.0
     private var movingSeconds = 0.0
     private var lastLatitude: Double? = null
     private var lastLongitude: Double? = null
     private var lastAccuracyMeters: Float? = null
 
+    var lastCompletedFile: File? = null
+        private set
+
     val recordedKeys: Set<String>
         @Synchronized get() = columns.mapTo(linkedSetOf()) { it.key }
 
     @Synchronized
-    fun start(columns: List<Metric>, recordGps: Boolean = false, vehicleName: String? = null) {
+    fun start(
+        columns: List<Metric>,
+        recordGps: Boolean = false,
+        vehicleName: String? = null,
+        sampleIntervalMs: Int = 1000,
+    ) {
         stop()
         dir.mkdirs()
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
@@ -57,19 +70,25 @@ class TripRecorder(private val dir: File) {
             ?.takeIf { it.isNotBlank() }
         val vehicleSuffix = safeVehicleName?.let { "_$it" }.orEmpty()
         val file = File(dir, "viaje_$stamp$vehicleSuffix.csv")
+        currentFile = file
         this.columns = columns
+        this.sampleIntervalMs = sampleIntervalMs.coerceIn(250, 60_000).toLong()
         writer = file.bufferedWriter().also { w ->
             val header = listOf("fecha_hora", "segundos") +
                 columns.map { "${it.short} (${it.unit})" } +
                 if (recordGps) listOf("gps_latitud", "gps_longitud", "gps_precision_m") else emptyList()
             w.write(header.joinToString(","))
             w.newLine()
+            w.flush()
         }
         lastLatitude = null
         lastLongitude = null
         lastAccuracyMeters = null
         val now = System.currentTimeMillis()
         lastSampleMs = 0L
+        lastWriteMs = 0L
+        lastFlushMs = now
+        rowsSinceFlush = 0
         speedTimeSum = 0.0
         movingSeconds = 0.0
         state = TripState(active = true, startMs = now, gpsEnabled = recordGps)
@@ -105,21 +124,31 @@ class TripRecorder(private val dir: File) {
         }
 
         val elapsed = (now - state.startMs) / 1000.0
-        writer?.let { w ->
-            val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(now))
-            val cells = mutableListOf(time, String.format(Locale.US, "%.2f", elapsed))
-            for (m in columns) {
-                val v = values[m.key]
-                cells += if (v == null) "" else String.format(Locale.US, "%.${m.decimals + 1}f", v)
+        var wroteRow = false
+        if (lastWriteMs == 0L || now - lastWriteMs >= sampleIntervalMs) {
+            lastWriteMs = now
+            writer?.let { w ->
+                val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(now))
+                val cells = mutableListOf(time, String.format(Locale.US, "%.2f", elapsed))
+                for (m in columns) {
+                    val v = values[m.key]
+                    cells += if (v == null) "" else String.format(Locale.US, "%.${m.decimals + 1}f", v)
+                }
+                if (state.gpsEnabled) {
+                    cells += lastLatitude?.let { String.format(Locale.US, "%.7f", it) } ?: ""
+                    cells += lastLongitude?.let { String.format(Locale.US, "%.7f", it) } ?: ""
+                    cells += lastAccuracyMeters?.let { String.format(Locale.US, "%.1f", it) } ?: ""
+                }
+                w.write(cells.joinToString(","))
+                w.newLine()
+                rowsSinceFlush++
+                if (rowsSinceFlush >= 10 || now - lastFlushMs >= 5_000L) {
+                    w.flush()
+                    rowsSinceFlush = 0
+                    lastFlushMs = now
+                }
+                wroteRow = true
             }
-            if (state.gpsEnabled) {
-                cells += lastLatitude?.let { String.format(Locale.US, "%.7f", it) } ?: ""
-                cells += lastLongitude?.let { String.format(Locale.US, "%.7f", it) } ?: ""
-                cells += lastAccuracyMeters?.let { String.format(Locale.US, "%.1f", it) } ?: ""
-            }
-            w.write(cells.joinToString(","))
-            w.newLine()
-            w.flush()
         }
 
         state = state.copy(
@@ -128,7 +157,7 @@ class TripRecorder(private val dir: File) {
             fuelL = fuel,
             maxSpeed = maxOf(state.maxSpeed, speed),
             avgSpeed = if (movingSeconds > 0) speedTimeSum / movingSeconds else 0.0,
-            rows = state.rows + 1,
+            rows = if (wroteRow) state.rows + 1 else state.rows,
         )
     }
 
@@ -140,6 +169,8 @@ class TripRecorder(private val dir: File) {
         } catch (_: Exception) {
         }
         writer = null
+        currentFile?.takeIf { it.exists() }?.let { lastCompletedFile = it }
+        currentFile = null
         lastLatitude = null
         lastLongitude = null
         lastAccuracyMeters = null
