@@ -407,7 +407,6 @@ fun VehicleSetupOnConnectDialog(
     var vinText by remember { mutableStateOf("") }
     var vinBusy by remember { mutableStateOf(false) }
     var vinResult by remember { mutableStateOf<String?>(null) }
-    var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
     val rec = remember(p, db) { vm.recommendation(p) }
 
     fun decodeVin() {
@@ -429,41 +428,14 @@ fun VehicleSetupOnConnectDialog(
         }
     }
 
-    fun scanVinUri(uri: Uri) {
-        scope.launch {
-            vinBusy = true
-            vinResult = "Leyendo VIN de la imagen…"
-            val found = runCatching { VinCameraScanner.extractVinFromUri(context, uri) }.getOrNull()
-            vinBusy = false
-            if (found != null) {
-                vinText = found
-                vinResult = "VIN detectado: $found. Consultando datos…"
-                decodeVin()
-            } else {
-                vinResult = "No se encontró un VIN de 17 caracteres en la foto. Acerca más la cámara a la tarjeta de propiedad o ingrésalo manualmente."
-            }
-        }
-    }
-
-    val takeVinPhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val uri = pendingPhotoUri
-        pendingPhotoUri = null
-        if (ok && uri != null) scanVinUri(uri)
-    }
-
-    val pickVinImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) scanVinUri(uri)
-    }
-
-    fun launchCameraForVin() {
-        runCatching {
-            val uri = VinCameraScanner.createTempPhotoUri(context)
-            pendingPhotoUri = uri
-            takeVinPhoto.launch(uri)
-        }.onFailure {
-            vinResult = "No se pudo abrir la cámara: ${it.message}"
-        }
-    }
+    val (launchCameraForVin, pickVinImage) = rememberVinPhotoActions(
+        onBusy = { vinBusy = it },
+        onMessage = { vinResult = it },
+        onVinDetected = { found ->
+            vinText = found
+            decodeVin()
+        },
+    )
 
     fun saveAndConnect() {
         if (p.make.isBlank()) {
@@ -614,7 +586,7 @@ fun VehicleSetupOnConnectDialog(
                                 Spacer(Modifier.width(6.dp))
                                 Text("Foto tarjeta")
                             }
-                            OutlinedButton(onClick = { pickVinImage.launch("image/*") }, enabled = !vinBusy) {
+                            OutlinedButton(onClick = { pickVinImage() }, enabled = !vinBusy) {
                                 Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Galería")
@@ -774,6 +746,34 @@ fun VehicleEditorDialog(vm: MainViewModel, initial: VehicleProfile, isNew: Boole
     val parsedTorqueNm = torqueNmText.replace(',', '.').toDoubleOrNull()
     val torqueNmIsValid = torqueNmText.isBlank() || parsedTorqueNm?.let { it in 1.0..5000.0 } == true
 
+    fun decodeVinFromEditor() {
+        scope.launch {
+            vinBusy = true
+            vinResult = null
+            val r = vm.lookupVin(vinText)
+            vinBusy = false
+            r.onSuccess { info ->
+                p = merge(p, info)
+                vinResult = buildString {
+                    append("Datos obtenidos de: ${info.source}.")
+                    listOfNotNull(info.make, info.model, info.year?.toString(), info.country).takeIf { it.isNotEmpty() }?.let {
+                        append(" ").append(it.joinToString(" · "))
+                    }
+                    info.warning?.let { append("\n").append(it) }
+                }
+            }.onFailure { vinResult = it.message ?: "No se pudo decodificar el VIN." }
+        }
+    }
+
+    val (launchCameraForVin, pickVinImage) = rememberVinPhotoActions(
+        onBusy = { vinBusy = it },
+        onMessage = { vinResult = it },
+        onVinDetected = { found ->
+            vinText = found
+            decodeVinFromEditor()
+        },
+    )
+
     fun save() {
         if (p.make.isBlank()) {
             vm.notify("Escribe al menos la marca del vehículo.")
@@ -869,7 +869,7 @@ fun VehicleEditorDialog(vm: MainViewModel, initial: VehicleProfile, isNew: Boole
                             Spacer(Modifier.width(6.dp))
                             Text("Foto tarjeta")
                         }
-                        OutlinedButton(onClick = { pickVinImage.launch("image/*") }, enabled = !vinBusy) {
+                        OutlinedButton(onClick = { pickVinImage() }, enabled = !vinBusy) {
                             Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Galería")
@@ -1377,4 +1377,55 @@ fun FullScreenDialog(
             }
         }
     }
+}
+
+@Composable
+private fun rememberVinPhotoActions(
+    onBusy: (Boolean) -> Unit,
+    onMessage: (String) -> Unit,
+    onVinDetected: (String) -> Unit,
+): Pair<() -> Unit, () -> Unit> {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
+
+    fun scanUri(uri: Uri) {
+        scope.launch {
+            onBusy(true)
+            onMessage("Leyendo VIN de la imagen…")
+            val found = runCatching { VinCameraScanner.extractVinFromUri(context, uri) }.getOrNull()
+            onBusy(false)
+            if (found != null) {
+                onMessage("VIN detectado: $found. Consultando datos…")
+                onVinDetected(found)
+            } else {
+                onMessage("No se encontró un VIN de 17 caracteres en la foto. Acerca más la cámara a la tarjeta de propiedad o ingrésalo manualmente.")
+            }
+        }
+    }
+
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = pendingPhotoUri
+        pendingPhotoUri = null
+        if (ok && uri != null) scanUri(uri)
+    }
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scanUri(uri)
+    }
+
+    val launchCamera = {
+        runCatching {
+            val uri = VinCameraScanner.createTempPhotoUri(context)
+            pendingPhotoUri = uri
+            takePhoto.launch(uri)
+        }.onFailure {
+            onMessage("No se pudo abrir la cámara: ${it.message}")
+        }
+        Unit
+    }
+    val launchGallery = {
+        pickImage.launch("image/*")
+    }
+    return launchCamera to launchGallery
 }

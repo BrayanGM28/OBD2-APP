@@ -437,10 +437,10 @@ object Metrics {
         pid(0x5A, "Posición relativa del pedal", "Pedal rel.", "%", 0.0, 100.0, 1, fast = true, category = C_DRIVE,
             description = "Porcentaje relativo del pedal del acelerador respecto al punto de reposo aprendido por la ECU.") { it[0] * 100.0 / 255.0 },
 
-        pid(0x61, "Torque demandado por el conductor", "Torque dem.", "%", -125.0, 130.0, 1, fast = true, category = C_ENGINE,
+        pid(0x61, "Torque demandado por el conductor", "Torque dem.", "%", -125.0, 130.0, 1, fast = true,
             description = "Porcentaje de torque solicitado por el conductor respecto al par de referencia del motor.") { it[0] - 125.0 },
 
-        pid(0x8E, "Torque de fricción del motor", "Fricción motor", "%", -125.0, 130.0, 1, category = C_ENGINE,
+        pid(0x8E, "Torque de fricción del motor", "Fricción motor", "%", -125.0, 130.0, 1,
             description = "Porcentaje de par absorbido por fricción interna y accesorios del motor.") { it[0] - 125.0 },
 
         pid(0xA6, "Odómetro", "Odómetro", "km", 0.0, 999999.0, 4, decimals = 1, category = C_COUNT,
