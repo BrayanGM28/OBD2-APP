@@ -12,13 +12,14 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -127,9 +128,6 @@ fun DashboardScreen(
     }
 
     val autoTileKeys = tileKeys(vm)
-    val configuration = LocalConfiguration.current
-    val wideLayout = configuration.screenWidthDp >= 720 &&
-        configuration.screenWidthDp > configuration.screenHeightDp
     val savedKeys = settings.dashboardMetricKeys
     val dashboardSlots = remember(connected.info, savedKeys, autoTileKeys) {
         DASH_SLOT_DEFAULTS.indices.map { index ->
@@ -162,124 +160,245 @@ fun DashboardScreen(
     }
     var editingSlot by remember { mutableStateOf<Int?>(null) }
     val availableDashboardMetrics = remember(connected.info, activeProfile) { vm.availableMetrics() }
+    val rpmMax = ceil((settings.redlineRpm + 1500) / 1000.0) * 1000.0
+    val tiles = (5 until 5 + autoTileKeys.size).toList()
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (vehicleAlerts.isNotEmpty()) {
-            SectionCard(title = "Alertas de operación") {
-                vehicleAlerts.forEach { alert ->
-                    VehicleAlertRow(alert, settings)
-                }
-                Text(
-                    "Umbrales orientativos para el vehículo seleccionado; confirma la especificación del fabricante y no ignores alertas del tablero del auto.",
-                    fontSize = 11.sp,
-                    color = Palette.TextMuted,
-                )
-            }
-        }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wideLayout = maxWidth >= 600.dp && maxWidth > maxHeight
 
-        // ---- Medidores principales ----
-        SectionCard(contentPadding = 10) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            ) {
-                val rpmMax = ceil((settings.redlineRpm + 1500) / 1000.0) * 1000.0
-                listOf(dashboardSlots[0], dashboardSlots[1]).forEachIndexed { index, key ->
-                    val metric = Metrics[key] ?: return@forEachIndexed
-                    val rawValue = values[key]
-                    val (rangeMin, rangeMax) = Units.range(metric, settings)
-                    val gaugeMin = if (key == Metrics.RPM || key == Metrics.SPEED) 0.0 else rangeMin
-                    val gaugeMax = when (key) {
-                        Metrics.RPM -> rpmMax
-                        Metrics.SPEED -> 200.0
-                        else -> rangeMax.takeIf { it > gaugeMin } ?: metric.max
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = if (wideLayout) 10.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (vehicleAlerts.isNotEmpty()) {
+                SectionCard(title = "Alertas de operación") {
+                    vehicleAlerts.forEach { alert ->
+                        VehicleAlertRow(alert, settings)
                     }
-                    ArcGauge(
-                        value = rawValue,
-                        min = gaugeMin,
-                        max = gaugeMax,
-                        title = if (key == Metrics.RPM) "rpm ×1000" else metric.short,
-                        unit = Units.unit(metric, settings),
-                        valueText = Units.display(metric, rawValue, settings),
-                        color = if (index == 0) Palette.Cyan else Palette.Amber,
-                        redFrom = if (key == Metrics.RPM) settings.redlineRpm.toDouble() else null,
-                        majorTicks = 5,
-                        tickLabel = {
-                            if (key == Metrics.RPM) (it / 1000).roundToInt().toString()
-                            else Units.format(it, 0)
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(if (wideLayout) Modifier.widthIn(max = 260.dp).heightIn(max = 220.dp) else Modifier)
-                            .combinedClickable(onClick = {}, onLongClick = { editingSlot = index }),
+                    Text(
+                        "Umbrales orientativos para el vehículo seleccionado; confirma la especificación del fabricante y no ignores alertas del tablero del auto.",
+                        fontSize = 11.sp,
+                        color = Palette.TextMuted,
                     )
                 }
             }
-        }
 
-        // ---- Anillos ----
-        SectionCard(contentPadding = 12) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-            ) {
-                (2..4).forEach { slot ->
-                    Ring(
-                        vm,
-                        settings,
-                        values,
-                        dashboardSlots[slot],
-                        listOf(Palette.Green, Palette.Violet, Palette.Pink)[slot - 2],
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(if (wideLayout) Modifier.widthIn(max = 155.dp).heightIn(max = 145.dp) else Modifier),
-                        warnC = when (dashboardSlots[slot]) {
-                            Metrics.COOLANT -> 105.0
-                            Metrics.OIL_TEMP -> 130.0
-                            else -> null
-                        },
-                        dangerC = when (dashboardSlots[slot]) {
-                            Metrics.COOLANT -> 112.0
-                            Metrics.OIL_TEMP -> 140.0
-                            else -> null
-                        },
-                        onLongClick = { editingSlot = slot },
-                    )
-                }
-            }
-        }
+            if (wideLayout) {
+                // Diseño tipo cabina para radio Android / tablet horizontal: todo proporcionado sin recortes
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    SectionCard(modifier = Modifier.weight(1.35f), contentPadding = 10) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(dashboardSlots[0], dashboardSlots[1]).forEachIndexed { index, key ->
+                                val metric = Metrics[key] ?: return@forEachIndexed
+                                val rawValue = values[key]
+                                val (rangeMin, rangeMax) = Units.range(metric, settings)
+                                val gaugeMin = if (key == Metrics.RPM || key == Metrics.SPEED) 0.0 else rangeMin
+                                val gaugeMax = when (key) {
+                                    Metrics.RPM -> rpmMax
+                                    Metrics.SPEED -> 200.0
+                                    else -> rangeMax.takeIf { it > gaugeMin } ?: metric.max
+                                }
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                    ArcGauge(
+                                        value = rawValue,
+                                        min = gaugeMin,
+                                        max = gaugeMax,
+                                        title = if (key == Metrics.RPM) "rpm ×1000" else metric.short,
+                                        unit = Units.unit(metric, settings),
+                                        valueText = Units.display(metric, rawValue, settings),
+                                        color = if (index == 0) Palette.Cyan else Palette.Amber,
+                                        redFrom = if (key == Metrics.RPM) settings.redlineRpm.toDouble() else null,
+                                        majorTicks = 5,
+                                        tickLabel = {
+                                            if (key == Metrics.RPM) (it / 1000).roundToInt().toString()
+                                            else Units.format(it, 0)
+                                        },
+                                        modifier = Modifier
+                                            .widthIn(max = 225.dp)
+                                            .fillMaxWidth()
+                                            .combinedClickable(onClick = {}, onLongClick = { editingSlot = index }),
+                                    )
+                                }
+                            }
+                        }
+                    }
 
-        // ---- Tarjetas ----
-        val tiles = (5 until 5 + autoTileKeys.size).toList()
-        tiles.chunked(if (wideLayout) 4 else 2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEach { slot ->
-                    val key = dashboardSlots[slot]
-                    DashTile(
-                        vm,
-                        settings,
-                        values,
-                        key,
-                        tick,
+                    Column(
                         Modifier.weight(1f),
-                        onLongClick = { editingSlot = slot },
-                    )
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SectionCard(contentPadding = 10) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                (2..4).forEach { slot ->
+                                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                        Ring(
+                                            vm,
+                                            settings,
+                                            values,
+                                            dashboardSlots[slot],
+                                            listOf(Palette.Green, Palette.Violet, Palette.Pink)[slot - 2],
+                                            modifier = Modifier
+                                                .widthIn(max = 125.dp)
+                                                .fillMaxWidth(),
+                                            warnC = when (dashboardSlots[slot]) {
+                                                Metrics.COOLANT -> 105.0
+                                                Metrics.OIL_TEMP -> 130.0
+                                                else -> null
+                                            },
+                                            dangerC = when (dashboardSlots[slot]) {
+                                                Metrics.COOLANT -> 112.0
+                                                Metrics.OIL_TEMP -> 140.0
+                                                else -> null
+                                            },
+                                            onLongClick = { editingSlot = slot },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        val topTiles = tiles.take(2)
+                        if (topTiles.isNotEmpty()) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                topTiles.forEach { slot ->
+                                    DashTile(
+                                        vm,
+                                        settings,
+                                        values,
+                                        dashboardSlots[slot],
+                                        tick,
+                                        Modifier.weight(1f),
+                                        onLongClick = { editingSlot = slot },
+                                    )
+                                }
+                                if (topTiles.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+
+                val remainingTiles = tiles.drop(2)
+                remainingTiles.chunked(4).forEach { rowTiles ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        rowTiles.forEach { slot ->
+                            DashTile(
+                                vm,
+                                settings,
+                                values,
+                                dashboardSlots[slot],
+                                tick,
+                                Modifier.weight(1f),
+                                onLongClick = { editingSlot = slot },
+                            )
+                        }
+                        repeat(4 - rowTiles.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            } else {
+                // ---- Diseño vertical clásico para celular ----
+                SectionCard(contentPadding = 10) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    ) {
+                        listOf(dashboardSlots[0], dashboardSlots[1]).forEachIndexed { index, key ->
+                            val metric = Metrics[key] ?: return@forEachIndexed
+                            val rawValue = values[key]
+                            val (rangeMin, rangeMax) = Units.range(metric, settings)
+                            val gaugeMin = if (key == Metrics.RPM || key == Metrics.SPEED) 0.0 else rangeMin
+                            val gaugeMax = when (key) {
+                                Metrics.RPM -> rpmMax
+                                Metrics.SPEED -> 200.0
+                                else -> rangeMax.takeIf { it > gaugeMin } ?: metric.max
+                            }
+                            ArcGauge(
+                                value = rawValue,
+                                min = gaugeMin,
+                                max = gaugeMax,
+                                title = if (key == Metrics.RPM) "rpm ×1000" else metric.short,
+                                unit = Units.unit(metric, settings),
+                                valueText = Units.display(metric, rawValue, settings),
+                                color = if (index == 0) Palette.Cyan else Palette.Amber,
+                                redFrom = if (key == Metrics.RPM) settings.redlineRpm.toDouble() else null,
+                                majorTicks = 5,
+                                tickLabel = {
+                                    if (key == Metrics.RPM) (it / 1000).roundToInt().toString()
+                                    else Units.format(it, 0)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .combinedClickable(onClick = {}, onLongClick = { editingSlot = index }),
+                            )
+                        }
+                    }
+                }
+
+                SectionCard(contentPadding = 12) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    ) {
+                        (2..4).forEach { slot ->
+                            Ring(
+                                vm,
+                                settings,
+                                values,
+                                dashboardSlots[slot],
+                                listOf(Palette.Green, Palette.Violet, Palette.Pink)[slot - 2],
+                                modifier = Modifier.weight(1f),
+                                warnC = when (dashboardSlots[slot]) {
+                                    Metrics.COOLANT -> 105.0
+                                    Metrics.OIL_TEMP -> 130.0
+                                    else -> null
+                                },
+                                dangerC = when (dashboardSlots[slot]) {
+                                    Metrics.COOLANT -> 112.0
+                                    Metrics.OIL_TEMP -> 140.0
+                                    else -> null
+                                },
+                                onLongClick = { editingSlot = slot },
+                            )
+                        }
+                    }
+                }
+
+                tiles.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pair.forEach { slot ->
+                            val key = dashboardSlots[slot]
+                            DashTile(
+                                vm,
+                                settings,
+                                values,
+                                key,
+                                tick,
+                                Modifier.weight(1f),
+                                onLongClick = { editingSlot = slot },
+                            )
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
             }
-        }
-        Text(
-            "Mantén presionado cualquier medidor para cambiar la variable que muestra.",
-            fontSize = 11.sp,
-            color = Palette.TextMuted,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
+            Text(
+                "Mantén presionado cualquier medidor para cambiar la variable que muestra.",
+                fontSize = 11.sp,
+                color = Palette.TextMuted,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
 
         // ---- Viaje ----
         if (vm.isAvailable(Metrics.SPEED)) {
@@ -317,6 +436,7 @@ fun DashboardScreen(
                 },
                 onStop = { vm.stopTrip() },
             )
+        }
         }
     }
 
